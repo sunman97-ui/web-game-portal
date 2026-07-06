@@ -1,6 +1,7 @@
 import type { GameFactory } from '../../platform/game-api';
 import { createInputBinder } from '../../platform/helpers/input';
 import { createLoop } from '../../platform/helpers/loop';
+import { createBeeper } from '../../platform/helpers/sound';
 import { createState, queueDir, step, type Dir, type SnakeState } from './logic';
 import { render } from './renderer';
 
@@ -8,6 +9,10 @@ import { render } from './renderer';
 const TICK_MS = 110;
 /** Clamp huge deltas (tab restored, debugger, etc.) so we never fast-forward. */
 const MAX_DELTA_MS = 250;
+const EAT_FREQ = 880;
+const EAT_MS = 60;
+const GAME_OVER_FREQ = 150;
+const GAME_OVER_MS = 220;
 
 const KEY_DIRS: Record<string, Dir> = {
   ArrowUp: 'up',
@@ -40,10 +45,12 @@ const createGame: GameFactory = (ctx) => {
   let best = ctx.storage.get<number>(BEST_KEY) ?? 0;
   let paused = false;
   let accumulator = 0;
+  const beeper = createBeeper(ctx.audio);
 
   const draw = (): void => render(c2d, state, { best, paused });
 
   const onGameOver = (): void => {
+    beeper.play(GAME_OVER_FREQ, GAME_OVER_MS);
     ctx.reportScore(state.score);
     if (state.score > best) {
       best = state.score;
@@ -58,6 +65,7 @@ const createGame: GameFactory = (ctx) => {
       const prev = state;
       state = step(state);
       if (prev.status === 'running' && state.status === 'game-over') onGameOver();
+      if (state.status === 'running' && state.score > prev.score) beeper.play(EAT_FREQ, EAT_MS);
     }
     draw();
   });
@@ -103,6 +111,7 @@ const createGame: GameFactory = (ctx) => {
     destroy: () => {
       loop.stop(); // cancels RAF
       input.dispose(); // removes all listeners
+      beeper.dispose(); // closes the AudioContext
       canvas.remove();
     },
   };
