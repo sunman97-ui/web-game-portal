@@ -1,7 +1,7 @@
 # Web Game Portal — Implementation Plan
 
 **Date:** 2026-07-06
-**Status:** Approved 2026-07-06 · Phases 0–2 complete 2026-07-06 · next: Phase 3 (Breakout + Minesweeper)
+**Status:** Approved 2026-07-06 · Phases 0–3 complete 2026-07-06 · contract frozen (contract-v1) · next: Phase 4 (Polish)
 **Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
 **Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 3 games
 
@@ -160,7 +160,7 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 
 **Phase 2 — Snake.** ✅ **Done 2026-07-06.** First real consumer of the contract; no contract changes needed. Playable, best score persists, destroy leak-free, logic fully unit-tested. *Done when: playable, best score persists, destroy is leak-free.*
 
-**Phase 3 — Breakout + Minesweeper.** Minesweeper is built strictly via the `new-game` scaffold as a timed dry-run of the contributor workflow; `docs/adding-a-game.md` is written from that experience and includes the per-game **definition-of-done checklist**: manifest valid, logic/render split respected, lifecycle test green, playable at extreme viewport sizes, best score persists, zero console errors. *Done when: all three games pass the lifecycle test and the DoD checklist; contract is frozen and tagged `git tag contract-v1`.*
+**Phase 3 — Breakout + Minesweeper.** ✅ **Done 2026-07-06.** Breakout + Minesweeper shipped; Minesweeper built via new-game dry-run (~0.4s scaffold); docs/adding-a-game.md written with DoD checklist; contract frozen untouched — no changes needed by any of the three games. Minesweeper is built strictly via the `new-game` scaffold as a timed dry-run of the contributor workflow; `docs/adding-a-game.md` is written from that experience and includes the per-game **definition-of-done checklist**: manifest valid, logic/render split respected, lifecycle test green, playable at extreme viewport sizes, best score persists, zero console errors. *Done when: all three games pass the lifecycle test and the DoD checklist; contract is frozen and tagged `git tag contract-v1`.*
 
 **Phase 4 — Polish.** Theme/styling, pause overlay, mute, search/tag filter, responsive layout, basic a11y (keyboard nav on catalogue, focus management on mount/exit). *Done when: presentable on desktop + usable on mobile viewport.*
 
