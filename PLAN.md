@@ -1,7 +1,7 @@
 # Web Game Portal — Implementation Plan
 
 **Date:** 2026-07-06
-**Status:** Approved 2026-07-06 — no code written yet
+**Status:** Approved 2026-07-06 · Phases 0–1 complete 2026-07-06 (commits `8e73268` → `86d21ab`) · next: Phase 2 (Snake)
 **Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
 **Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 3 games
 
@@ -152,9 +152,9 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 
 ## 5. Phases (each ends with a working state + your review)
 
-**Phase 0 — Scaffold.** `git init`; `npm create vite@latest -- --template vanilla-ts`; add ESLint/Prettier/Vitest, folder layout, `.gitignore`, `.nvmrc`, `CLAUDE.md`; commit `package-lock.json`; first commit. *Done when: `dev`, `build`, `lint`, `test` all pass on an empty shell, committed.*
+**Phase 0 — Scaffold.** ✅ **Done 2026-07-06** (commit `8e73268`). `git init`; Vite vanilla-ts scaffold; ESLint/Prettier/Vitest, folder layout, `.gitignore`, `.nvmrc` (Node 22 — confirmed), `CLAUDE.md`; `package-lock.json` committed. `check` + `build` verified green on J's machine.
 
-**Phase 1 — Platform core.** `game-api.ts`, registry + glob discovery, hash router, barebones catalogue + stage, ScopedStorage, loop/input helpers, `_template/` game. *Done when: template game appears in catalogue, mounts, exits cleanly; registry tests pass.*
+**Phase 1 — Platform core.** ✅ **Done 2026-07-06** (commits `b7a0d3d`, `44b6e8a`, `294c502`, `86d21ab`). `game-api.ts`, registry + glob discovery, hash router, barebones catalogue + stage (with error boundary), ScopedStorage, AudioBus, loop/input helpers, `_template/` game, working `new-game` scaffolder. Verified via a throwaway `new-game` scaffold (appeared in catalogue, mounted, played, exited cleanly, then deleted); registry/storage/lifecycle tests green. Known TODO: cross-game import ban not expressible as an ESLint zone (noted in `eslint.config.js`).
 
 **Phase 2 — Snake.** First real consumer of the contract. Contract changes are expected and cheap here. *Done when: playable, best score persists, destroy is leak-free.*
 
