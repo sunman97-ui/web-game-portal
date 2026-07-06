@@ -1,0 +1,181 @@
+# Web Game Portal — Implementation Plan
+
+**Date:** 2026-07-06
+**Status:** Approved 2026-07-06 — no code written yet
+**Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
+**Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 3 games
+
+---
+
+## 1. Concept
+
+A modern Miniclip-style portal: a catalogue page of game tiles, click one, the game loads and runs in-page. The core design goal is that **adding a game touches zero shell code** — you drop a folder into `src/games/`, it implements the contract, and it appears in the catalogue automatically.
+
+## 2. Architecture
+
+### 2.1 The modularity mechanism
+
+Modularity rests on three things:
+
+1. **A TypeScript contract** (`GameManifest`, `GameFactory`, `GameInstance`) that every game must implement. The compiler enforces it — a game that doesn't satisfy the contract doesn't build.
+2. **Auto-discovery** via Vite's `import.meta.glob`. The shell globs `src/games/*/manifest.ts` eagerly (tiny files → catalogue data) and `src/games/*/index.ts` lazily (each game becomes its own code-split chunk, downloaded only when played).
+3. **A hard boundary rule:** the shell never imports from inside a game folder except `manifest.ts`/`index.ts`; games never import from the shell except `src/platform/` (the public API). Enforced by ESLint `import/no-restricted-paths`.
+
+### 2.2 Repository layout
+
+Standalone repo at `C:\dev\web-game-portal` with its own `.gitignore` (`node_modules/`, `dist/`) and `CLAUDE.md`.
+
+```
+web-game-portal/
+├── index.html
+├── package.json
+├── vite.config.ts
+├── tsconfig.json
+├── eslint.config.js
+├── .gitignore
+├── .nvmrc                       # pin Node major for reproducibility
+├── .editorconfig
+├── CLAUDE.md                    # project rules for Claude sessions
+├── PLAN.md                      # this file — source of truth
+├── docs/
+│   └── adding-a-game.md         # the contributor guide — kept honest by Phase 3
+├── public/                      # favicon, global assets only
+├── src/
+│   ├── main.ts                  # boot: registry → router → render
+│   ├── platform/                # ── the "SDK" games are allowed to import ──
+│   │   ├── game-api.ts          # contract types (the heart of the design)
+│   │   ├── registry.ts          # glob discovery + manifest validation
+│   │   ├── storage.ts           # ScopedStorage (namespaced localStorage)
+│   │   ├── audio.ts             # AudioBus (global mute, persisted)
+│   │   └── helpers/
+│   │       ├── loop.ts          # createLoop(): RAF loop w/ delta + auto-cancel
+│   │       └── input.ts         # AbortController-based listener helper
+│   ├── shell/                   # ── portal UI, games never import this ──
+│   │   ├── router.ts            # hash router: #/ and #/play/<id>
+│   │   ├── catalogue.ts         # tile grid, search, tag filter
+│   │   ├── stage.ts             # game host: mount/pause/destroy lifecycle
+│   │   ├── overlay.ts           # pause menu, mute, back, best score
+│   │   └── theme.css
+│   └── games/
+│       ├── _template/           # excluded from discovery (glob ignore '_*')
+│       ├── snake/
+│       ├── breakout/
+│       └── minesweeper/
+├── scripts/
+│   └── new-game.mjs             # npm run new-game -- --id my-game
+└── tests/
+    ├── registry.test.ts         # ids unique, id==folder, manifests valid
+    ├── storage.test.ts
+    └── lifecycle.test.ts        # mount→destroy leaves no listeners/RAF
+```
+
+### 2.3 The game contract (`src/platform/game-api.ts`)
+
+```ts
+export interface GameManifest {
+  id: string;                // kebab-case, MUST equal folder name (test-enforced)
+  title: string;
+  description: string;       // one line, shown on tile
+  tags: string[];            // e.g. ['arcade', 'puzzle']
+  controls: string;          // human-readable, e.g. "Arrows to steer"
+  aspectRatio: number;       // shell sizes the stage, e.g. 4/3
+  version: string;
+}
+
+export interface GameContext {
+  container: HTMLElement;    // fresh element per mount; game owns its children
+  storage: ScopedStorage;    // keys auto-prefixed "gp:<gameId>:"
+  audio: AudioBus;           // respects global mute
+  reportScore(score: number): void;  // shell tracks best score per game
+  requestExit(): void;       // game asks to return to catalogue
+}
+
+export interface GameInstance {
+  start(): void;
+  pause(): void;             // shell calls on tab blur / pause menu
+  resume(): void;
+  resize?(width: number, height: number): void;
+  destroy(): void;           // MUST cancel RAF + remove all listeners
+}
+
+export type GameFactory = (ctx: GameContext) => GameInstance | Promise<GameInstance>;
+```
+
+Each game folder exposes exactly two entry files:
+
+```ts
+// manifest.ts — static data only, no game code (keeps catalogue load tiny)
+export default { id: 'snake', title: 'Snake', ... } satisfies GameManifest;
+
+// index.ts
+const createGame: GameFactory = (ctx) => { ... };
+export default createGame;
+```
+
+Everything else inside a game folder is that game's private business — raw Canvas, DOM, or a bundled engine like Phaser if a future game wants one. The shell cannot tell the difference.
+
+### 2.4 Shell lifecycle rules
+
+- Navigating to `#/play/<id>`: lazy-import the game chunk, create a **fresh** container element, build the `GameContext`, call factory, `start()`.
+- `visibilitychange`/window blur → `pause()`; pause overlay resume → `resume()`.
+- Navigating away → `destroy()`, then discard the container element entirely (belt-and-braces against DOM leaks even if a game's `destroy()` is imperfect).
+- Hash routing (`#/play/snake`) is deliberate: works on any static host with zero redirect/404 config.
+
+### 2.5 The three v1 games — chosen to stress the contract differently
+
+| Game | Rendering | Input | Loop style |
+|---|---|---|---|
+| Snake | Canvas 2D | Keyboard | Fixed-timestep tick |
+| Breakout | Canvas 2D | Pointer + keyboard | Continuous RAF w/ delta |
+| Minesweeper | Pure DOM/CSS grid | Click + right-click | No loop at all (event-driven) |
+
+If the contract survives all three — especially loop-less, canvas-less Minesweeper — it's genuinely engine-agnostic, not accidentally canvas-shaped.
+
+### 2.6 Game internals convention: logic/render split
+
+Each game separates a **pure logic module** (state in → state out; no DOM, no canvas, no timers) from its renderer and input wiring — e.g. `snake/logic.ts` + `snake/renderer.ts`. Pure logic is unit-testable in Vitest with zero mocking; renderers stay thin. This is a convention enforced by the per-game definition-of-done checklist (§5 Phase 3), not by the compiler. It applies equally to Minesweeper, whose "renderer" is DOM manipulation.
+
+## 3. Tooling & quality gates
+
+- TypeScript `strict: true`; contract uses `satisfies` for manifest checking.
+- ESLint (flat config) + Prettier; boundary rule per §2.1.
+- **Vitest:** registry validation (unique ids, id==folder name, required fields), storage, and a lifecycle test asserting mount→destroy cancels its RAF and listeners (spy on `addEventListener`/`requestAnimationFrame`).
+- `npm run new-game -- --id foo` scaffolds from `_template/` and renames — keeps the "add a game" path frictionless and consistent.
+- **Storage versioning:** `ScopedStorage` writes every value as an envelope `{ v: 1, data }`. On version mismatch: migrate if trivial, otherwise discard. Stale data must never crash a game. (Trade-off accepted: a discard loses old best scores.)
+- **Asset budget:** thumbnails are WebP, ≤ 50 KB, `loading="lazy"` on catalogue tiles. Checked at phase review (no tooling gate in v1).
+- `.editorconfig` alongside Prettier.
+- Scripts: `dev`, `build`, `preview`, `test`, `lint`, `typecheck`, `new-game`, and `check` = typecheck + lint + test in one command — the exact command CI runs, so local and CI cannot disagree.
+
+## 4. Deployment
+
+Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare Pages git integration** (build `npm run build`, output `dist`) — every push to `main` deploys automatically, and each branch gets a preview URL. Until the repo is on GitHub, `npx wrangler pages deploy dist` covers manual deploys. GitHub Pages is the fallback (hash routing means either works unmodified). Once on GitHub, add a minimal CI workflow (typecheck + lint + test + build on push) so `main` is always green.
+
+## 5. Phases (each ends with a working state + your review)
+
+**Phase 0 — Scaffold.** `git init`; `npm create vite@latest -- --template vanilla-ts`; add ESLint/Prettier/Vitest, folder layout, `.gitignore`, `.nvmrc`, `CLAUDE.md`; commit `package-lock.json`; first commit. *Done when: `dev`, `build`, `lint`, `test` all pass on an empty shell, committed.*
+
+**Phase 1 — Platform core.** `game-api.ts`, registry + glob discovery, hash router, barebones catalogue + stage, ScopedStorage, loop/input helpers, `_template/` game. *Done when: template game appears in catalogue, mounts, exits cleanly; registry tests pass.*
+
+**Phase 2 — Snake.** First real consumer of the contract. Contract changes are expected and cheap here. *Done when: playable, best score persists, destroy is leak-free.*
+
+**Phase 3 — Breakout + Minesweeper.** Minesweeper is built strictly via the `new-game` scaffold as a timed dry-run of the contributor workflow; `docs/adding-a-game.md` is written from that experience and includes the per-game **definition-of-done checklist**: manifest valid, logic/render split respected, lifecycle test green, playable at extreme viewport sizes, best score persists, zero console errors. *Done when: all three games pass the lifecycle test and the DoD checklist; contract is frozen and tagged `git tag contract-v1`.*
+
+**Phase 4 — Polish.** Theme/styling, pause overlay, mute, search/tag filter, responsive layout, basic a11y (keyboard nav on catalogue, focus management on mount/exit). *Done when: presentable on desktop + usable on mobile viewport.*
+
+**Phase 5 — Harden & deploy.** Full test pass, Lighthouse check, deploy via wrangler, finalize README + adding-a-game guide. *Done when: live URL, and adding a 4th game requires touching only `src/games/`.*
+
+## 6. Explicitly out of scope for v1 (architecture allows later)
+
+Global leaderboards (needs backend + anti-cheat), accounts/saved progress, multiplayer, touch-first control schemes for the keyboard games, per-game asset pipelines.
+
+## 7. Risks & mitigations
+
+- **Contract churn after games exist** → contract is explicitly fluid through Phase 2, frozen end of Phase 3; three deliberately-different games are the stress test.
+- **Games leaking memory/listeners into the shell** → `destroy()` contract + fresh container per mount + lifecycle unit test.
+- **Scope creep per game** → each v1 game is capped at "small classic, one sitting to play"; polish lives in Phase 4, not per-game.
+- **Big-bang commits / phase drift** → commit per logical unit, at minimum per phase; a phase is only "done" when build + lint + test are green and committed.
+- **A broken game taking down the portal** → the stage wraps mount/start in an error boundary: on throw, show an error panel + back button; catalogue and other games unaffected.
+
+## 8. Assumptions verified while planning
+
+`import.meta.glob` with an ignore pattern (`['../games/*/manifest.ts', '!**/_*/**']`) is standard Vite and code-splits lazy entries per game — verified against Vite's glob-import behavior. Hash routing requires no host config — verified logic (no server round-trip on hash change). `satisfies` needs TS ≥ 4.9 — current Vite templates ship TS 5.x. Node is installed per your environment. One inference to flag: I've assumed no requirement for offline/PWA support — say so if you want it, it slots into Phase 4 cheaply.
