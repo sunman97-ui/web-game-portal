@@ -1,7 +1,7 @@
 # Web Game Portal — Implementation Plan
 
 **Date:** 2026-07-06
-**Status:** Approved 2026-07-06 · Phases 0–1 complete 2026-07-06 (commits `8e73268` → `86d21ab`) · next: Phase 2 (Snake)
+**Status:** Approved 2026-07-06 · Phases 0–2 complete 2026-07-06 · next: Phase 3 (Breakout + Minesweeper)
 **Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
 **Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 3 games
 
@@ -156,7 +156,7 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 
 **Phase 1 — Platform core.** ✅ **Done 2026-07-06** (commits `b7a0d3d`, `44b6e8a`, `294c502`, `86d21ab`). `game-api.ts`, registry + glob discovery, hash router, barebones catalogue + stage (with error boundary), ScopedStorage, AudioBus, loop/input helpers, `_template/` game, working `new-game` scaffolder. Verified via a throwaway `new-game` scaffold (appeared in catalogue, mounted, played, exited cleanly, then deleted); registry/storage/lifecycle tests green. Known TODO: cross-game import ban not expressible as an ESLint zone (noted in `eslint.config.js`).
 
-**Phase 2 — Snake.** First real consumer of the contract. Contract changes are expected and cheap here. *Done when: playable, best score persists, destroy is leak-free.*
+**Phase 2 — Snake.** ✅ **Done 2026-07-06.** First real consumer of the contract; no contract changes needed. Playable, best score persists, destroy leak-free, logic fully unit-tested. *Done when: playable, best score persists, destroy is leak-free.*
 
 **Phase 3 — Breakout + Minesweeper.** Minesweeper is built strictly via the `new-game` scaffold as a timed dry-run of the contributor workflow; `docs/adding-a-game.md` is written from that experience and includes the per-game **definition-of-done checklist**: manifest valid, logic/render split respected, lifecycle test green, playable at extreme viewport sizes, best score persists, zero console errors. *Done when: all three games pass the lifecycle test and the DoD checklist; contract is frozen and tagged `git tag contract-v1`.*
 
