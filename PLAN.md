@@ -148,6 +148,8 @@ Each game separates a **pure logic module** (state in → state out; no DOM, no 
 
 ## 4. Deployment
 
+**Do not deploy before Phase 6.** No pushing to GitHub, wiring Cloudflare Pages, running `wrangler pages deploy`, or standing up GitHub Pages happens before the final phase — not even for interim checks. Earlier phases are verified locally only (`npm run build` + `preview`). Deploying is the very last thing that happens in this project.
+
 Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare Pages git integration** (build `npm run build`, output `dist`) — every push to `main` deploys automatically, and each branch gets a preview URL. Until the repo is on GitHub, `npx wrangler pages deploy dist` covers manual deploys. GitHub Pages is the fallback (hash routing means either works unmodified). Once on GitHub, add a minimal CI workflow (typecheck + lint + test + build on push) so `main` is always green.
 
 ## 5. Phases (each ends with a working state + your review)
@@ -162,7 +164,9 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 
 **Phase 4 — Polish.** Theme/styling, pause overlay, mute, search/tag filter, responsive layout, basic a11y (keyboard nav on catalogue, focus management on mount/exit). *Done when: presentable on desktop + usable on mobile viewport.*
 
-**Phase 5 — Harden & deploy.** Full test pass, Lighthouse check, deploy via wrangler, finalize README + adding-a-game guide. *Done when: live URL, and adding a 4th game requires touching only `src/games/`.*
+**Phase 5 — Harden.** Full test pass, Lighthouse check, finalize README + adding-a-game guide. No deploying in this phase — see Phase 6. *Done when: everything is verified locally (`npm run check` + `build` + `preview`), docs finalized, nothing pushed to a live host yet.*
+
+**Phase 6 — Deploy.** The only phase where deployment happens. Push the repo to GitHub, wire up Cloudflare Pages (or `wrangler pages deploy dist` / GitHub Pages fallback) per §4, add the CI workflow. *Done when: live URL, and adding a 4th game requires touching only `src/games/`.*
 
 ## 6. Explicitly out of scope for v1 (architecture allows later)
 
