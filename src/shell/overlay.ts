@@ -1,13 +1,15 @@
 import type { ShellAudioBus } from '../platform/audio';
 
 /**
- * Minimal in-game header bar: back, title, controls hint, best score, mute.
- * The full pause menu / polish arrives in Phase 4.
+ * In-game chrome: the header bar (back, title, controls hint, best score,
+ * pause, mute) and the modal pause menu (Resume / Sound / Exit) with a small
+ * focus trap. The shell owns both; games never see them.
  */
 
 export interface OverlayDeps {
   audio: ShellAudioBus;
   onBack(): void;
+  onPause(): void;
 }
 
 export interface OverlayInfo {
@@ -19,6 +21,10 @@ export interface OverlayInfo {
 export interface OverlayHandle {
   setBest(best: number): void;
   dispose(): void;
+}
+
+function muteLabel(muted: boolean): string {
+  return muted ? 'Sound: off' : 'Sound: on';
 }
 
 export function renderOverlayBar(
@@ -34,6 +40,7 @@ export function renderOverlayBar(
   back.type = 'button';
   back.className = 'overlay-back';
   back.textContent = '← Back';
+  back.setAttribute('aria-label', 'Back to catalogue');
   back.addEventListener('click', () => deps.onBack());
 
   const title = document.createElement('strong');
@@ -50,17 +57,24 @@ export function renderOverlayBar(
   };
   renderBest(info.best);
 
+  const pauseBtn = document.createElement('button');
+  pauseBtn.type = 'button';
+  pauseBtn.className = 'overlay-pause';
+  pauseBtn.textContent = 'Pause';
+  pauseBtn.setAttribute('aria-label', 'Pause game (P)');
+  pauseBtn.addEventListener('click', () => deps.onPause());
+
   const mute = document.createElement('button');
   mute.type = 'button';
   mute.className = 'overlay-mute';
   const renderMute = (muted: boolean): void => {
-    mute.textContent = muted ? 'Sound: off' : 'Sound: on';
+    mute.textContent = muteLabel(muted);
   };
   renderMute(deps.audio.muted);
   mute.addEventListener('click', () => deps.audio.toggle());
   const unsubscribe = deps.audio.onMuteChange(renderMute);
 
-  bar.append(back, title, controls, best, mute);
+  bar.append(back, title, controls, best, pauseBtn, mute);
   root.append(bar);
 
   return {
@@ -68,6 +82,91 @@ export function renderOverlayBar(
     dispose() {
       unsubscribe();
       root.innerHTML = '';
+    },
+  };
+}
+
+export interface PauseMenuDeps {
+  audio: ShellAudioBus;
+  onResume(): void;
+  onExit(): void;
+}
+
+export interface PauseMenuHandle {
+  close(): void;
+}
+
+/**
+ * Modal pause menu. The caller pauses the game before opening and resumes on
+ * onResume. Escape resumes; Tab cycles within the menu (focus trap); focus
+ * returns to where it was on close.
+ */
+export function openPauseMenu(root: HTMLElement, deps: PauseMenuDeps): PauseMenuHandle {
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'pause-backdrop';
+
+  const menu = document.createElement('div');
+  menu.className = 'pause-menu';
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-modal', 'true');
+  menu.setAttribute('aria-label', 'Game paused');
+
+  const heading = document.createElement('h2');
+  heading.textContent = 'Paused';
+
+  const resume = document.createElement('button');
+  resume.type = 'button';
+  resume.textContent = 'Resume';
+  resume.addEventListener('click', () => deps.onResume());
+
+  const mute = document.createElement('button');
+  mute.type = 'button';
+  mute.textContent = muteLabel(deps.audio.muted);
+  mute.addEventListener('click', () => deps.audio.toggle());
+  const unsubscribe = deps.audio.onMuteChange((muted) => {
+    mute.textContent = muteLabel(muted);
+  });
+
+  const exit = document.createElement('button');
+  exit.type = 'button';
+  exit.textContent = 'Exit to catalogue';
+  exit.addEventListener('click', () => deps.onExit());
+
+  menu.append(heading, resume, mute, exit);
+  backdrop.append(menu);
+  root.append(backdrop);
+
+  const buttons = [resume, mute, exit];
+  const onKeydown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      deps.onResume();
+      return;
+    }
+    if (event.key === 'Tab') {
+      // Minimal focus trap across the three buttons.
+      event.preventDefault();
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.shiftKey
+        ? (index - 1 + buttons.length) % buttons.length
+        : (index + 1) % buttons.length;
+      buttons[Math.max(0, next)].focus();
+    }
+  };
+  // Capture phase so the game underneath never sees keys while paused.
+  window.addEventListener('keydown', onKeydown, { capture: true });
+
+  resume.focus();
+
+  return {
+    close() {
+      window.removeEventListener('keydown', onKeydown, { capture: true });
+      unsubscribe();
+      backdrop.remove();
+      previousFocus?.focus();
     },
   };
 }

@@ -1,26 +1,46 @@
-/* Barebones shell styling — real theming/polish arrives in Phase 4. */
+/* Dark arcade theme (Phase 4). All colors flow from these variables. */
 
 :root {
   color-scheme: dark;
   font-family: system-ui, sans-serif;
-  --bg: #17181c;
-  --panel: #22242b;
+  --bg: #0d0e12;
+  --bg-raised: #14161c;
+  --panel: #1c1f27;
+  --border: #2c303c;
   --text: #e8e8ea;
   --muted: #9a9aa3;
   --accent: #4f8cff;
+  --accent-glow: rgba(79, 140, 255, 0.35);
+  --accent-2: #7ee787;
+  --danger: #ff5e5e;
+  --radius: 10px;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--bg);
+  background:
+    radial-gradient(1200px 600px at 80% -10%, rgba(79, 140, 255, 0.08), transparent 60%),
+    radial-gradient(900px 500px at 10% 110%, rgba(126, 231, 135, 0.05), transparent 60%),
+    var(--bg);
   color: var(--text);
 }
 
 #app {
-  max-width: 960px;
+  max-width: 1080px;
   margin: 0 auto;
   padding: 1rem;
+}
+
+/* Focus visibility (a11y) — one consistent ring everywhere. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* Header / overlay bar */
@@ -33,8 +53,13 @@ body {
 }
 
 .shell-title {
-  font-size: 1.4rem;
+  font-size: 1.5rem;
+  letter-spacing: 0.04em;
   margin: 0;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .overlay-bar {
@@ -58,22 +83,68 @@ body {
 button {
   background: var(--panel);
   color: var(--text);
-  border: 1px solid #3a3d46;
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.4rem 0.8rem;
   cursor: pointer;
   font: inherit;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 button:hover {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
-/* Catalogue */
+/* Catalogue toolbar */
+
+.catalogue-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.catalogue-search {
+  flex: 1 1 220px;
+  max-width: 340px;
+  background: var(--bg-raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+}
+
+.catalogue-search::placeholder {
+  color: var(--muted);
+}
+
+.catalogue-chips {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.chip {
+  border-radius: 999px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.chip-active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(79, 140, 255, 0.15);
+}
+
+/* Catalogue grid */
 
 .catalogue {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 1rem;
 }
 
@@ -82,33 +153,51 @@ button:hover {
 }
 
 .tile {
-  display: block;
+  display: flex;
+  flex-direction: column;
   background: var(--panel);
-  border: 1px solid #3a3d46;
-  border-radius: 10px;
-  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
   color: inherit;
   text-decoration: none;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .tile:hover {
   border-color: var(--accent);
+  box-shadow: 0 4px 24px var(--accent-glow);
+  transform: translateY(-2px);
+}
+
+.tile-art {
+  height: 92px;
+  display: grid;
+  place-items: center;
+  font-size: 2.4rem;
+  font-weight: 700;
+  color: rgba(232, 232, 234, 0.85);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+
+.tile-body {
+  padding: 0.85rem 1rem 1rem;
 }
 
 .tile h2 {
-  margin: 0 0 0.4rem;
-  font-size: 1.1rem;
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
 }
 
 .tile p {
   margin: 0;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 
-.tile-tags {
+.tile-meta {
   margin-top: 0.6rem;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 
 /* Stage */
@@ -118,8 +207,8 @@ button:hover {
   max-height: 80vh;
   margin: 0 auto;
   background: var(--panel);
-  border: 1px solid #3a3d46;
-  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   overflow: hidden;
   display: grid;
   place-items: center;
@@ -131,10 +220,82 @@ button:hover {
   height: 100%;
 }
 
+.stage-container:focus {
+  outline: none; /* focus ring on the frame would clip; games show their own state */
+}
+
 .stage-error {
   background: var(--panel);
-  border: 1px solid #7a3a3a;
-  border-radius: 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
   padding: 2rem;
   text-align: center;
+}
+
+/* Pause menu */
+
+.pause-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 9, 12, 0.7);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  z-index: 100;
+}
+
+.pause-menu {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6), 0 0 0 3px var(--accent-glow);
+  padding: 1.5rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 240px;
+  text-align: center;
+}
+
+.pause-menu h2 {
+  margin: 0 0 0.5rem;
+  letter-spacing: 0.06em;
+}
+
+.pause-menu button {
+  padding: 0.6rem 1rem;
+}
+
+/* Responsive */
+
+@media (max-width: 480px) {
+  #app {
+    padding: 0.6rem;
+  }
+
+  .catalogue {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .overlay-controls {
+    display: none; /* controls hint is decorative; keeps the bar on one line */
+  }
+}
+
+@media (max-width: 340px) {
+  .catalogue {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Motion sensitivity */
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+
+  .tile:hover {
+    transform: none;
+  }
 }

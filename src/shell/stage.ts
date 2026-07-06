@@ -16,6 +16,13 @@ export interface StageDeps {
   shellStorage: ScopedStorage;
   onExit(): void;
   onBestScore?(gameId: string, best: number): void;
+  /**
+   * Fired when the tab blurs/hides while a game runs. The shell responds by
+   * opening the pause menu (which pauses); the stage no longer auto-resumes
+   * on focus — resuming is always an explicit player action, so returning to
+   * the tab can't restart a game mid-flight.
+   */
+  onAutoPause?(): void;
 }
 
 export interface Stage {
@@ -112,6 +119,7 @@ export function createStage(host: HTMLElement, deps: StageDeps): Stage {
       frame.textContent = '';
       const gameContainer = document.createElement('div');
       gameContainer.className = 'stage-container';
+      gameContainer.tabIndex = -1; // focus lands here on mount (a11y)
       frame.append(gameContainer);
 
       const ctx: GameContext = {
@@ -147,17 +155,24 @@ export function createStage(host: HTMLElement, deps: StageDeps): Stage {
 
       stageListeners = new AbortController();
       const { signal } = stageListeners;
+      const autoPause = (): void => {
+        if (paused) return;
+        pause();
+        deps.onAutoPause?.();
+      };
       document.addEventListener(
         'visibilitychange',
-        () => (document.hidden ? pause() : resume()),
+        () => {
+          if (document.hidden) autoPause();
+        },
         { signal },
       );
-      window.addEventListener('blur', () => pause(), { signal });
-      window.addEventListener('focus', () => resume(), { signal });
+      window.addEventListener('blur', autoPause, { signal });
       window.addEventListener('resize', () => notifyResize(), { signal });
 
       instance.start();
       notifyResize();
+      gameContainer.focus();
     } catch (error) {
       if (token !== mountToken) return;
       console.error(`Game "${manifest.id}" failed to start:`, error);

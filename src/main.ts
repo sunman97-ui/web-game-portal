@@ -3,7 +3,12 @@ import { ShellAudioBus } from './platform/audio';
 import { buildRegistry } from './platform/registry';
 import { createShellStorage } from './platform/storage';
 import { renderCatalogue } from './shell/catalogue';
-import { renderOverlayBar, type OverlayHandle } from './shell/overlay';
+import {
+  openPauseMenu,
+  renderOverlayBar,
+  type OverlayHandle,
+  type PauseMenuHandle,
+} from './shell/overlay';
 import { navigate, startRouter, type Route } from './shell/router';
 import { bestScoreKey, createStage } from './shell/stage';
 
@@ -28,11 +33,51 @@ const shellStorage = createShellStorage();
 const audio = new ShellAudioBus(shellStorage);
 
 let overlay: OverlayHandle | null = null;
+let pauseMenu: PauseMenuHandle | null = null;
+/** The game the player last exited — its tile regains focus on the catalogue. */
+let lastPlayedId: string | undefined;
+
+function closePauseMenu(): void {
+  pauseMenu?.close();
+  pauseMenu = null;
+}
+
+function showPauseMenu(): void {
+  if (pauseMenu) return;
+  stage.pause();
+  pauseMenu = openPauseMenu(app as HTMLElement, {
+    audio,
+    onResume: () => {
+      closePauseMenu();
+      stage.resume();
+    },
+    onExit: () => {
+      closePauseMenu();
+      navigate({ name: 'catalogue' });
+    },
+  });
+}
+
 const stage = createStage(view, {
   audio,
   shellStorage,
   onExit: () => navigate({ name: 'catalogue' }),
   onBestScore: (_gameId, best) => overlay?.setBest(best),
+  onAutoPause: () => showPauseMenu(),
+});
+
+// P toggles the pause menu while a game is mounted. Bound once at shell
+// level; games own their other keys (the menu's capture-phase trap keeps
+// them from seeing anything while paused).
+window.addEventListener('keydown', (event) => {
+  if ((event.key === 'p' || event.key === 'P') && stage.mounted) {
+    if (pauseMenu) {
+      closePauseMenu();
+      stage.resume();
+    } else {
+      showPauseMenu();
+    }
+  }
 });
 
 function renderHomeHeader(): void {
@@ -44,6 +89,7 @@ function renderHomeHeader(): void {
 }
 
 function showRoute(route: Route): void {
+  closePauseMenu();
   overlay?.dispose();
   overlay = null;
   stage.unmount();
@@ -54,10 +100,15 @@ function showRoute(route: Route): void {
       navigate({ name: 'catalogue' });
       return;
     }
+    lastPlayedId = entry.manifest.id;
     header.innerHTML = '';
     overlay = renderOverlayBar(
       header,
-      { audio, onBack: () => navigate({ name: 'catalogue' }) },
+      {
+        audio,
+        onBack: () => navigate({ name: 'catalogue' }),
+        onPause: () => showPauseMenu(),
+      },
       {
         title: entry.manifest.title,
         controls: entry.manifest.controls,
@@ -69,7 +120,10 @@ function showRoute(route: Route): void {
   }
 
   renderHomeHeader();
-  renderCatalogue(view, registry.entries);
+  renderCatalogue(view, registry.entries, {
+    getBest: (gameId) => shellStorage.get<number>(bestScoreKey(gameId)) ?? 0,
+    focusGameId: lastPlayedId,
+  });
 }
 
 startRouter(showRoute);

@@ -149,11 +149,13 @@ describe('stage lifecycle', () => {
     expect(stage.mounted).toBe(false);
   });
 
-  it('pauses on window blur and resumes on focus', async () => {
+  it('pauses on window blur and does NOT auto-resume on focus (resume is explicit)', async () => {
     await stage.mount(makeEntry());
     window.dispatchEvent(new Event('blur'));
     expect(instance.pause).toHaveBeenCalledTimes(1);
     window.dispatchEvent(new Event('focus'));
+    expect(instance.resume).not.toHaveBeenCalled();
+    stage.resume(); // the pause menu's Resume is the only path back
     expect(instance.resume).toHaveBeenCalledTimes(1);
   });
 
