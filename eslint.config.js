@@ -9,6 +9,13 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    // Node scripts (scaffolder etc.) — declare Node globals.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: { console: 'readonly', process: 'readonly', URL: 'readonly' },
+    },
+  },
+  {
     // Boundary rule (PLAN.md §2.1) — do not weaken to make a change easier.
     files: ['src/**/*.ts', 'tests/**/*.ts'],
     plugins: { import: importPlugin },
