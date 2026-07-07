@@ -3,7 +3,14 @@
  * Pure logic (no side effects). State in → state out.
  */
 
-import { GOAL_HEIGHT, GOAL_WIDTH, KEEPER_REACH, getKeeperCorrectZoneWeight } from './constants';
+import {
+  GOAL_HEIGHT,
+  GOAL_WIDTH,
+  KEEPER_REACH,
+  KEEPER_DIVE_Y_LOW,
+  KEEPER_DIVE_Y_HIGH,
+  getKeeperCorrectZoneWeight,
+} from './constants';
 
 export type KeeperZone = 'left-low' | 'left-high' | 'centre-low' | 'centre-high' | 'right-low' | 'right-high';
 
@@ -59,8 +66,8 @@ export function recordShot(state: KeeperState, zone: KeeperZone): KeeperState {
  * Get keeper's target position for a given dive zone.
  * Returns x, y positions in absolute world metres.
  * Convention: y is absolute height above the pitch (y=0 at pitch surface):
- * - Low dives: y ≈ 0.5 m (at ankle height of diving keeper)
- * - High dives: y ≈ 1.9 m (at top of keeper's reach)
+ * - Low dives: y = KEEPER_DIVE_Y_LOW (at ankle height of diving keeper)
+ * - High dives: y = KEEPER_DIVE_Y_HIGH (at top of keeper's reach)
  * - x is horizontal distance from goal centre (±KEEPER_REACH m).
  */
 export function getKeeperTargetPosition(zone: KeeperZone): KeeperPosition {
@@ -73,7 +80,7 @@ export function getKeeperTargetPosition(zone: KeeperZone): KeeperPosition {
   else if (isRight) x = KEEPER_REACH;
 
   // Absolute height above pitch
-  const y = isHigh ? 1.9 : 0.5;
+  const y = isHigh ? KEEPER_DIVE_Y_HIGH : KEEPER_DIVE_Y_LOW;
 
   return { x, y };
 }

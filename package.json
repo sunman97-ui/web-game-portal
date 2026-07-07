@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.27.0",
+    "@types/three": "^0.185.0",
     "eslint": "^9.27.0",
     "eslint-config-prettier": "^10.1.5",
     "eslint-import-resolver-typescript": "^4.3.4",

@@ -34,8 +34,9 @@ export const AIM_RETICLE_SPEED = 3.2; // m/s across goal mouth
 
 // Keeper
 export const KEEPER_DIVE_TIME_MS = 450; // time from strike to full extension
-export const KEEPER_REACH = 2.0; // low zones reach 2.0m from centre
-export const KEEPER_REACH_HIGH = 1.7; // high zones reach 1.7m
+export const KEEPER_REACH = 2.0; // horizontal distance from goal centre (left/right)
+export const KEEPER_DIVE_Y_LOW = 0.5; // absolute height above pitch for low dives
+export const KEEPER_DIVE_Y_HIGH = 1.9; // absolute height above pitch for high dives
 
 // Ball settling (at rest detection)
 export const SETTLE_SPEED = 0.05; // m/s threshold

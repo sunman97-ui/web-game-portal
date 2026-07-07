@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { GOAL_HEIGHT, GOAL_WIDTH } from '../../src/games/striker/logic/constants';
+import { GOAL_HEIGHT, GOAL_WIDTH, KEEPER_DIVE_Y_LOW, KEEPER_DIVE_Y_HIGH } from '../../src/games/striker/logic/constants';
 import {
   createKeeperState,
   getKeeperTargetPosition,
@@ -138,15 +138,15 @@ describe('keeper AI', () => {
   it('getKeeperTargetPosition returns correct dive position for each zone', () => {
     const leftLow = getKeeperTargetPosition('left-low');
     expect(leftLow.x).toBeLessThan(0); // left
-    expect(leftLow.y).toBeCloseTo(0.5, 1); // low dive
+    expect(leftLow.y).toBe(KEEPER_DIVE_Y_LOW); // low dive
 
     const centreHigh = getKeeperTargetPosition('centre-high');
     expect(centreHigh.x).toBeCloseTo(0, 0.5); // centre
-    expect(centreHigh.y).toBeCloseTo(1.9, 1); // high dive
+    expect(centreHigh.y).toBe(KEEPER_DIVE_Y_HIGH); // high dive
 
     const rightLow = getKeeperTargetPosition('right-low');
     expect(rightLow.x).toBeGreaterThan(0); // right
-    expect(rightLow.y).toBeCloseTo(0.5, 1); // low dive
+    expect(rightLow.y).toBe(KEEPER_DIVE_Y_LOW); // low dive
   });
 
   it('keeper dive zones are symmetrical left-right', () => {

@@ -18,7 +18,7 @@
 
 ## 1. Prerequisites (done by J before you start — verify, don't do)
 
-- `npm install three @dimforge/rapier3d-compat` completed (check `package.json`).
+- `npm install three @dimforge/rapier3d-compat` and `npm install -D @types/three` completed (check `package.json`). Note: `three` never ships its own types — `@types/three` (version-matched to three) is required. `@dimforge/rapier3d-compat` ships its own types; never create ambient module declarations for either package.
 - `npm run new-game -- --id striker` completed (check `src/games/striker/` exists with `manifest.ts`, `index.ts`, template files).
 - `npm run check` green at your start. If any of these fail, STOP and report.
 
