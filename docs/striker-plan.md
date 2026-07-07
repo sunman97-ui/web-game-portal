@@ -34,7 +34,7 @@
 
 **Concept:** 3D penalty-shootout football game, behind-player camera, stylised low-poly look, with a light career progression layer. Manifest: `id: 'striker'`, `title: 'Striker'`, description one line, `tags: ['sports', '3d']`, `controls: '←/→ aim · Space (hold) power · Space at the moment of strike'` (adjust wording to actual final controls), `aspectRatio: 16 / 9`, `version: '0.1.0'`.
 
-**Scene flow (state machine):** `menu → training | match → results → menu`. Training = untimed penalties, no stakes. Match = best-of-5 shootout vs AI keeper (sudden death if tied after 5). Results screen applies the career tick and saves.
+**Scene flow (state machine):** `menu → training | match → results → menu`. Training = untimed penalties, no stakes. Match = 5 penalties vs the AI keeper: **win with ≥ 3 goals; early decision as soon as goals ≥ 3 (win) or non-goals (saves + misses + woodwork-outs) ≥ 3 (loss). No sudden death — with 5 binary shots a tie cannot occur.** (Amended at M1 review — supersedes any earlier best-of-5/sudden-death wording.) Results screen applies the career tick and saves.
 
 **Shot mechanic (three-stage, keyboard):**
 1. *Aim:* ←/→ moves a target reticle across the goal mouth (continuous, eased). Enter/Space confirms → power stage.
@@ -126,16 +126,16 @@ These are starting values, expected to be tuned at M3/M4 playtest checkpoints �
 
 ## 5. Milestones — STOP at each checkpoint
 
-**M1 — Manifest + logic core.** Rewrite `manifest.ts` per §3. Implement `logic/` complete with unit tests in `tests/striker/` (shot state machine incl. power curve + high-power error; keeper distribution incl. history weighting with seeded rng; match rules incl. sudden death and early-decision cutoff — e.g. 3–0 after 3 ends it; career tick incl. rating clamps and fresh-career-on-undefined). Template's placeholder logic/renderer files deleted (list deletions for J first — CLAUDE.md rule). Target ≥ 25 focused tests.
+**M1 — Manifest + logic core.** ✅ **Done 2026-07-07, approved at review.** 48 striker tests green (180 total). Review fixes applied: match rules reworked per amended §3 (no sudden death, `stops` field), `moveAim` deltaMs→seconds unit fix, keeper dive y-convention corrected (absolute height: low 0.5 / high 1.9) and documented. Original scope: Rewrite `manifest.ts` per §3. Implement `logic/` complete with unit tests in `tests/striker/` (shot state machine incl. power curve + high-power error; keeper distribution incl. history weighting with seeded rng; match rules incl. early-decision cutoff (goals ≥ 3 or non-goals ≥ 3 ends it; no sudden death — see §3); career tick incl. rating clamps and fresh-career-on-undefined). Template's placeholder logic/renderer files deleted (list deletions for J first — CLAUDE.md rule). Target ≥ 25 focused tests.
 *CHECKPOINT M1: `npm run check` green. Commit `striker: manifest + pure logic core (M1)`.*
 
-**M2 — 3D world renders.** `render/` + `physics.ts` + minimal `index.ts` **built with the M5 dependency-injection shape from day one** (`createStrikerGame(ctx, deps)`; real `createRenderer`/`createPhysics` as defaults): game mounts, shows pitch/goal/player/keeper/ball from behind-player camera, ball drops and rolls under physics, resize works, destroy runs the full §4.4 checklist. No gameplay yet.
-*CHECKPOINT M2: check green + J plays it via `npm run dev`. Commit `striker: procedural 3D world + physics (M2)`.*
+**M2 — 3D world renders.** `render/` + `physics.ts` + minimal `index.ts` **built with the M5 dependency-injection shape from day one** (`createStrikerGame(ctx, deps)`; real `createRenderer`/`createPhysics` as defaults): game mounts, shows pitch/goal/player/keeper/ball from behind-player camera, ball drops and rolls under physics, resize works, destroy runs the full §4.4 checklist. No gameplay yet. Carried over from M1 review: move the hardcoded keeper dive heights (0.5 / 1.9 in `keeper.ts`) into `logic/constants.ts` as `KEEPER_DIVE_Y_LOW` / `KEEPER_DIVE_Y_HIGH` and import them (M2 needs them for the dive tween anyway); delete the now-unused `KEEPER_REACH_HIGH` constant.
+*CHECKPOINT M2: check green + J plays it via `npm run dev` — verifying: world renders from the behind-player camera, ball drops/rolls believably, resize doesn't distort, and exit-to-catalogue → re-enter works cleanly (exercises `destroy()`). Commit `striker: procedural 3D world + physics (M2)`.*
 
 **M3 — Playable penalty.** Shot mechanic wired (aim reticle, oscillating power meter UI, strike), keeper dives, outcome detection (goal/save/post/miss) with rebound handling, training scene loop complete.
 *CHECKPOINT M3: check green + J playtest. Commit `striker: playable penalty + keeper (M3)`.*
 
-**M4 — Match + career + save.** Scene state machine complete (menu/training/match/results), best-of-5 vs AI, career tick applied and persisted, `reportScore` wired, Escape → in-game back-to-menu, menu → `requestExit()` to catalogue.
+**M4 — Match + career + save.** Scene state machine complete (menu/training/match/results), 5-penalty match vs AI (rules per §3 as amended), career tick applied and persisted, `reportScore` wired, Escape → in-game back-to-menu, menu → `requestExit()` to catalogue.
 *CHECKPOINT M4: check green + J plays a full match; save survives exit/re-enter. Commit `striker: match, career, persistence (M4)`.*
 
 **M5 — Lifecycle hardening + polish pass.** jsdom has NO WebGL, so do NOT try to construct a real `WebGLRenderer` or a real rapier world in tests. Instead, structure `index.ts` for dependency injection from the start (M2): the factory internally delegates to `createStrikerGame(ctx, deps)` where `deps = { createRenderer, createPhysics }` defaults to the real implementations; export `createStrikerGame` for tests only. In `tests/striker/lifecycle.test.ts`, pass fakes and assert, after `destroy()`:
