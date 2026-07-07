@@ -1,0 +1,64 @@
+/**
+ * All tuning constants for Striker — single source of truth.
+ * Used by logic modules and tests. Update only this file to tune game balance.
+ */
+
+// Goal dimensions (real-world football spec in meters)
+export const GOAL_WIDTH = 7.32;
+export const GOAL_HEIGHT = 2.44;
+
+// Post and crossbar geometry
+export const POST_RADIUS = 0.06;
+
+// Pitch layout
+export const PENALTY_DISTANCE = 11; // ball at origin, goal-line at z = −11
+export const PITCH_HALF_X = 20; // half-width of visual pitch plane
+export const PITCH_HALF_Z = 15; // half-depth of visual pitch plane
+
+// Ball physics
+export const BALL_RADIUS = 0.11;
+export const GRAVITY_Y = -9.81;
+
+// Shot mechanics
+export const SHOT_SPEED_MIN = 8; // m/s
+export const SHOT_SPEED_MAX = 28; // m/s
+export const SHOT_LOFT_FACTOR = 6; // vertical velocity = (power/100) * SHOT_LOFT_FACTOR + (aimHeight * 4)
+export const HIGH_POWER_ERROR = 0.5; // max aim error in meters at power 100
+export const HIGH_POWER_THRESHOLD = 85; // power > 85 triggers accuracy error
+
+// Power meter
+export const POWER_METER_PERIOD_MS = 1200; // full 0→100→0 cycle
+
+// Aim
+export const AIM_RETICLE_SPEED = 3.2; // m/s across goal mouth
+
+// Keeper
+export const KEEPER_DIVE_TIME_MS = 450; // time from strike to full extension
+export const KEEPER_REACH = 2.0; // low zones reach 2.0m from centre
+export const KEEPER_REACH_HIGH = 1.7; // high zones reach 1.7m
+
+// Ball settling (at rest detection)
+export const SETTLE_SPEED = 0.05; // m/s threshold
+export const SETTLE_STEPS = 30; // consecutive steps below threshold
+
+// Career
+export const RATING_START = 50;
+export const RATING_MIN = 1;
+export const RATING_MAX = 99;
+export const RATING_WIN_BASE = 3; // +RATING_WIN_BASE + floor(difficulty/2)
+export const RATING_LOSS = -2;
+
+// Difficulty derives from rating (0–9)
+// Keeper correct-zone weight = 30% + difficulty * 5%
+export function getDifficulty(rating: number): number {
+  return Math.floor(rating / 10);
+}
+
+export function getKeeperCorrectZoneWeight(difficulty: number): number {
+  return 0.3 + difficulty * 0.05;
+}
+
+// Camera position (behind the ball, looking at goal)
+export const CAMERA_POSITION = { x: 0, y: 2.2, z: 4.5 };
+export const CAMERA_TARGET = { x: 0, y: 1.2, z: -11 };
+export const CAMERA_FOV = 55; // degrees
