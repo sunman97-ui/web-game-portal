@@ -1,0 +1,116 @@
+# Striker — Implementation Guide (Phase 6 vertical slice)
+
+**Audience:** the implementing agent (Claude Code session). Follow this document exactly. Where this document and your own judgement conflict, this document wins; if it seems wrong, STOP and flag it to J instead of improvising.
+
+**Context:** `PLAN.md` (repo root) is the project source of truth — read §2 (architecture), §3 (quality gates), and Phase 6 in §5 before writing any code. `CLAUDE.md` rules apply. This guide implements Phase 6 only.
+
+---
+
+## 0. Hard constraints — violating any of these fails the phase
+
+1. **Touch only `src/games/striker/` and `tests/striker/`.** No shell changes, no platform changes, no edits to other games, no config changes. The only permitted exceptions are `package.json` + `package-lock.json` (dependencies, already installed by J) — do not add scripts or change any other field.
+2. **Contract-v1 is frozen.** Implement `GameFactory`/`GameInstance` from `src/platform/game-api.ts` exactly as-is. Never edit that file.
+3. **Imports:** game code imports only from within `src/games/striker/`, from `src/platform/`, and from npm packages (`three`, `@dimforge/rapier3d-compat`). ESLint enforces this — do not weaken any lint rule.
+4. **Logic/render split (PLAN.md §2.6):** files in `src/games/striker/logic/` must not import `three`, rapier, or any DOM/browser API. They are pure functions: state in → state out. All game rules live there.
+5. **No new asset files.** All models are procedural (Three.js primitives). Do not download anything, do not add binaries to the repo.
+6. **Stop at every CHECKPOINT** (defined per milestone below): run `npm run check`, report results and what you built, and wait for J's review before continuing. Commit per milestone with the message given in the checkpoint. Never batch milestones.
+7. Do not run `npm install`, deploy, push, or create `*.diff` files. Windows/PowerShell environment — no bash syntax in any commands you suggest.
+
+## 1. Prerequisites (done by J before you start — verify, don't do)
+
+- `npm install three @dimforge/rapier3d-compat` completed (check `package.json`).
+- `npm run new-game -- --id striker` completed (check `src/games/striker/` exists with `manifest.ts`, `index.ts`, template files).
+- `npm run check` green at your start. If any of these fail, STOP and report.
+
+## 2. Platform API you code against (verified signatures — do not re-derive)
+
+- **Contract** (`src/platform/game-api.ts`): factory `(ctx: GameContext) => GameInstance | Promise<GameInstance>`. `ctx` provides `container: HTMLElement` (fresh per mount, game owns children), `storage: ScopedStorage` (`get<T>(key): T | undefined`, `set<T>(key, value)`, `remove(key)` — values auto-enveloped and auto-prefixed `gp:striker:`; `get` returns `undefined` on absence/corruption, never throws), `audio: AudioBus` (`muted: boolean`, `onMuteChange(fn): unsubscribe`), `reportScore(score: number)`, `requestExit()`. Instance: `start()`, `pause()`, `resume()`, optional `resize(w, h)`, `destroy()`.
+- **Loop** (`src/platform/helpers/loop.ts`): `createLoop((deltaMs: number) => void)` → `{ running, start(), stop() }`. Delta is clamped to 100 ms. Call `stop()` in `pause()` and `destroy()`.
+- **Input** (`src/platform/helpers/input.ts`): `createInputBinder()` → `{ on(target, type, listener, options?), dispose() }`. Register EVERY listener through it; `dispose()` in `destroy()` removes all.
+- **Async factory is supported** — rapier needs async init (see §4.3), so `createGame` may be async. The shell already handles unmount-during-async-factory (it will call `destroy()` on the resolved instance); your factory must still construct nothing irreversible before returning.
+- Reference implementation of all conventions: `src/games/_template/index.ts`. Follow its shape.
+
+## 3. Game specification
+
+**Concept:** 3D penalty-shootout football game, behind-player camera, stylised low-poly look, with a light career progression layer. Manifest: `id: 'striker'`, `title: 'Striker'`, description one line, `tags: ['sports', '3d']`, `controls: '←/→ aim · Space (hold) power · Space at the moment of strike'` (adjust wording to actual final controls), `aspectRatio: 16 / 9`, `version: '0.1.0'`.
+
+**Scene flow (state machine):** `menu → training | match → results → menu`. Training = untimed penalties, no stakes. Match = best-of-5 shootout vs AI keeper (sudden death if tied after 5). Results screen applies the career tick and saves.
+
+**Shot mechanic (three-stage, keyboard):**
+1. *Aim:* ←/→ moves a target reticle across the goal mouth (continuous, eased). Enter/Space confirms → power stage.
+2. *Power:* a meter oscillates 0→100→0 (~1.2 s cycle); Space locks it. Power maps to ball speed (range: weak roll → 28 m/s screamer). Power > 85 adds accuracy error (risk/reward).
+3. *Strike:* ball is kicked with velocity from aim+power (+ small vertical component scaled by power, + spin from aim offset). Physics resolves the outcome.
+
+**Keeper AI (pure logic):** picks a dive zone (3×2 grid: left/centre/right × low/high) with weighted randomness; weight shifts toward the player's historical shot distribution (stored per session) and scales with career difficulty. Dive commits at strike moment — no reaction cheating.
+
+**Outcome detection:** goal (ball fully crosses line inside frame), save (keeper collider contact), post/bar (frame collider contact — ball rebounds live until settled), miss (outside frame). Score reporting: `ctx.reportScore(careerRating)` after each match so the shell best-score = best career rating reached.
+
+**Career layer (pure logic):** persistent state `{ rating: number (0–100, start 50), matchesPlayed, wins, goalsScored, streak }`. Match win: +rating (more for beating higher difficulty); loss: small −rating. Difficulty (keeper skill) derives from rating. Saved via `ctx.storage` under key `career` — single slot, versioned by the platform envelope. Loading absent/undefined state → fresh career.
+
+**Visuals (procedural, all Three.js primitives):** green pitch plane with white line markings (thin box/plane geometries, not textures), goal frame (white cylinders), low-poly ball (icosahedron, white/black material groups or flat white), blocky player + keeper (box torso/limbs, sphere head — think Minecraft-proportioned). Kits = material colours passed as parameters (player: home colours; keeper: distinct). Lighting: one hemisphere + one directional with soft shadow. Sky: gradient background colour. Subtle keeper dive animation via rigid-body-less tweening of the keeper group's transform (visual), synced to the collider (physics).
+
+## 4. Architecture within the game folder
+
+```
+src/games/striker/
+├── manifest.ts            # static data only
+├── index.ts               # factory: wires ctx, scenes, loop, input; owns destroy()
+├── logic/                 # PURE — no three, no rapier, no DOM
+│   ├── shot.ts            # aim/power/strike state machine, power→velocity mapping
+│   ├── keeper.ts          # dive selection AI
+│   ├── match.ts           # best-of-5 shootout rules, sudden death, outcome fold
+│   └── career.ts          # career state, progression tick, difficulty curve, (de)serialization
+├── scenes.ts              # menu/training/match/results state machine (logic-ish; DOM for UI overlays is OK here or in ui.ts)
+├── ui.ts                  # DOM overlays: menu buttons, power meter bar, scoreline HUD
+├── render/
+│   ├── world.ts           # scene graph construction: pitch, goal, figures, lights, camera
+│   ├── models.ts          # procedural model builders (buildPlayer(kit), buildGoal(), …)
+│   └── renderer.ts        # WebGLRenderer setup, resize, render(state), full disposal
+└── physics.ts             # rapier world: init, ball body, colliders, step(delta), contact→outcome events, free()
+```
+
+Rules of thumb: `logic/` is fully unit-tested; `physics.ts` and `render/` are thin adapters; `index.ts` is the only file that knows about all of them.
+
+### 4.1 Determinism boundary
+All randomness (keeper dive, accuracy error) goes through an injectable `rng: () => number` parameter defaulting to `Math.random` — tests pass a seeded stub. No `Math.random` calls outside `logic/`.
+
+### 4.2 Fixed physics step
+Step rapier at a fixed 1/60 s with an accumulator fed by the loop's `deltaMs`; render interpolation not required (slice-level polish). Ball at rest detection: linear velocity < 0.05 m/s for 30 consecutive steps → outcome `settled`.
+
+### 4.3 Rapier init (known sharp edge)
+Use `@dimforge/rapier3d-compat`: `import RAPIER from '@dimforge/rapier3d-compat'; await RAPIER.init();` inside the async factory, ONCE per mount. Keep the `RAPIER.World` instance in `physics.ts`; `free()` it in destroy. Do not use the non-compat package (needs bundler WASM config we are not adding).
+
+### 4.4 destroy() checklist (all mandatory, in this order)
+1. `loop.stop()`
+2. `input.dispose()` + unsubscribe any `audio.onMuteChange`
+3. Traverse the Three scene: `geometry.dispose()`, `material.dispose()` (handle material arrays), any `texture.dispose()`
+4. `renderer.dispose()` then `renderer.forceContextLoss()`
+5. `world.free()` (rapier)
+6. Remove all DOM children the game appended (canvas + UI overlays)
+
+`pause()` = `loop.stop()` (state freezes, meter stops). `resume()` = `loop.start()`. `resize(w, h)` = update renderer size + camera aspect.
+
+## 5. Milestones — STOP at each checkpoint
+
+**M1 — Manifest + logic core.** Rewrite `manifest.ts` per §3. Implement `logic/` complete with unit tests in `tests/striker/` (shot state machine incl. power curve + high-power error; keeper distribution incl. history weighting with seeded rng; match rules incl. sudden death and early-decision cutoff — e.g. 3–0 after 3 ends it; career tick incl. rating clamps and fresh-career-on-undefined). Template's placeholder logic/renderer files deleted (list deletions for J first — CLAUDE.md rule). Target ≥ 25 focused tests.
+*CHECKPOINT M1: `npm run check` green. Commit `striker: manifest + pure logic core (M1)`.*
+
+**M2 — 3D world renders.** `render/` + `physics.ts` + minimal `index.ts`: game mounts, shows pitch/goal/player/keeper/ball from behind-player camera, ball drops and rolls under physics, resize works, destroy runs the full §4.4 checklist. No gameplay yet.
+*CHECKPOINT M2: check green + J plays it via `npm run dev`. Commit `striker: procedural 3D world + physics (M2)`.*
+
+**M3 — Playable penalty.** Shot mechanic wired (aim reticle, oscillating power meter UI, strike), keeper dives, outcome detection (goal/save/post/miss) with rebound handling, training scene loop complete.
+*CHECKPOINT M3: check green + J playtest. Commit `striker: playable penalty + keeper (M3)`.*
+
+**M4 — Match + career + save.** Scene state machine complete (menu/training/match/results), best-of-5 vs AI, career tick applied and persisted, `reportScore` wired, Escape → in-game back-to-menu, menu → `requestExit()` to catalogue.
+*CHECKPOINT M4: check green + J plays a full match; save survives exit/re-enter. Commit `striker: match, career, persistence (M4)`.*
+
+**M5 — Lifecycle hardening + polish pass.** Extend `tests/striker/lifecycle.test.ts`: mount the real striker factory (jsdom: stub `WebGLRenderer` if headless GL unavailable — spy that every created geometry/material had `dispose()` called, renderer `dispose` + `forceContextLoss` called, rapier `free()` called, zero listeners left via binder spy). Add keeper dive tween, small juice (ball squash on kick optional), verify `audio.muted` respected if any sound was added (silence is acceptable for the slice). Confirm pause/resume behaves mid-power-meter.
+*CHECKPOINT M5 (= phase gate): `npm run check` green; J regression-plays all five games; `git diff` outside `src/games/striker/`, `tests/striker/`, and the two package files is empty. Commit `striker: lifecycle hardening (M5)`.*
+
+## 6. Definition of done (mirror of PLAN.md Phase 6 + docs/adding-a-game.md DoD)
+
+Slice playable start-to-finish · saves persist across remounts · lifecycle + disposal tests green · `npm run check` green · manifest valid, id == folder · logic/render split holds (lint + review) · playable at extreme viewport sizes · zero console errors/warnings during play · no shell/platform diffs · asset budget trivially met (no assets).
+
+## 7. If you get stuck
+
+Report the blocker to J with (a) what you tried, (b) the exact error, (c) your proposed fix — then wait. Do not work around a blocker by touching files outside the allowed set, weakening a test, or adding a dependency.
