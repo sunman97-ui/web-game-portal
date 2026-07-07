@@ -1,7 +1,7 @@
 # Web Game Portal — Implementation Plan
 
 **Date:** 2026-07-06
-**Status:** Approved 2026-07-06 · Phases 0–4 complete 2026-07-06 · contract frozen (contract-v1) · next: Phase 5 (Harden)
+**Status:** Approved 2026-07-06 · Phases 0–5 complete 2026-07-07 · contract frozen (contract-v1) · next: Phase 6 (Deploy)
 **Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
 **Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 4 games
 
@@ -165,7 +165,7 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 
 **Phase 4 — Polish.** ✅ **Done 2026-07-06.** Dark arcade theme, live search + tag chips (pure filter module, unit-tested), modal pause menu with focus trap and blur auto-pause, focus management on mount/exit, responsive grid, reduced-motion support. Theme/styling, pause overlay, mute, search/tag filter, responsive layout, basic a11y (keyboard nav on catalogue, focus management on mount/exit). *Done when: presentable on desktop + usable on mobile viewport.*
 
-**Phase 5 — Harden.** Full test pass, Lighthouse check, finalize README + adding-a-game guide. No deploying in this phase — see Phase 6. *Done when: everything is verified locally (`npm run check` + `build` + `preview`), docs finalized, nothing pushed to a live host yet.*
+**Phase 5 — Harden.** ✅ **Done 2026-07-07** (commits `6a94215`, `ce64594`, `deef033`, `3119f96`, `41f38d6`). Fishing folded into the v1 game list and contributor guide; added `router.ts`/`overlay.ts` unit tests (132 tests, 12 files, all green); added favicon, meta description/theme-color, and `robots.txt` for Lighthouse; wrote `README.md`. Verified on J's machine: `npm run check` + `build` green, all four games manually played through via `npm run dev`, Lighthouse (mobile) clean — Performance 99, Accessibility 100, Best Practices 100, SEO 100. No deploying in this phase — see Phase 6. *Done when: everything is verified locally (`npm run check` + `build` + `preview`), docs finalized, nothing pushed to a live host yet.*
 
 **Phase 6 — Deploy.** The only phase where deployment happens. Push the repo to GitHub, wire up Cloudflare Pages (or `wrangler pages deploy dist` / GitHub Pages fallback) per §4, add the CI workflow. *Done when: live URL, and adding a 4th game requires touching only `src/games/`.*
 
