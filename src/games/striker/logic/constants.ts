@@ -42,6 +42,9 @@ export const KEEPER_DIVE_Y_HIGH = 1.9; // absolute height above pitch for high d
 export const SETTLE_SPEED = 0.05; // m/s threshold
 export const SETTLE_STEPS = 30; // consecutive steps below threshold
 
+// Shot timeout (guaranteed resolution even if ball never settles — e.g., post rebound)
+export const SHOT_TIMEOUT_STEPS = 360; // 6 seconds at 60 Hz
+
 // Career
 export const RATING_START = 50;
 export const RATING_MIN = 1;
