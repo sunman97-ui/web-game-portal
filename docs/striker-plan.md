@@ -56,6 +56,7 @@ src/games/striker/
 ├── manifest.ts            # static data only
 ├── index.ts               # factory: wires ctx, scenes, loop, input; owns destroy()
 ├── logic/                 # PURE — no three, no rapier, no DOM
+│   ├── constants.ts       # ALL tuning constants (§4.3c) — single source of truth
 │   ├── shot.ts            # aim/power/strike state machine, power→velocity mapping
 │   ├── keeper.ts          # dive selection AI
 │   ├── match.ts           # best-of-5 shootout rules, sudden death, outcome fold
@@ -80,6 +81,39 @@ Step rapier at a fixed 1/60 s with an accumulator fed by the loop's `deltaMs`; r
 ### 4.3 Rapier init (known sharp edge)
 Use `@dimforge/rapier3d-compat`: `import RAPIER from '@dimforge/rapier3d-compat'; await RAPIER.init();` inside the async factory, ONCE per mount. Keep the `RAPIER.World` instance in `physics.ts`; `free()` it in destroy. Do not use the non-compat package (needs bundler WASM config we are not adding).
 
+### 4.3b Rapier collider/event recipe (use exactly this shape)
+- **World:** `new RAPIER.World({ x: 0, y: -9.81, z: 0 })`.
+- **Ball:** dynamic rigid body + `ColliderDesc.ball(BALL_RADIUS)`, restitution 0.65, friction 0.4, mass via density default; enable CCD (`setCcdEnabled(true)`) — the ball is fast and thin colliders will tunnel otherwise.
+- **Ground:** fixed body, `ColliderDesc.cuboid(halfPitchX, 0.1, halfPitchZ)` at y = −0.1 (top surface at y = 0).
+- **Posts/crossbar:** fixed bodies, `ColliderDesc.cylinder(...)` matching the visual frame; restitution 0.7 (lively rebounds).
+- **Keeper:** kinematic position-based body + cuboid collider sized to the blocky model; each physics step, `setNextKinematicTranslation(...)` along the dive tween path so physics and visuals agree.
+- **Goal-line trigger:** fixed collider `ColliderDesc.cuboid(GOAL_WIDTH/2, GOAL_HEIGHT/2, 0.05)` centred just behind the line inside the frame, `.setSensor(true)`.
+- **Events:** create ONE `new RAPIER.EventQueue(true)`; step with `world.step(eventQueue)`; drain `eventQueue.drainCollisionEvents((h1, h2, started) => ...)` each step. Sensor+ball started-contact ⇒ GOAL. Keeper+ball contact before goal ⇒ SAVE. Post/bar contact ⇒ mark `hitWoodwork` and keep simulating until goal/settled. Ball settled (see §4.2) without goal ⇒ SAVE-rebound or MISS depending on whether keeper had touched it. Map collider handles to entities via a `Map<number, 'ball'|'keeper'|'goal-sensor'|'frame'|'ground'>` built at setup.
+
+### 4.3c Tuning constants (single source: `logic/constants.ts` — import everywhere, tests included)
+| Constant | Value |
+|---|---|
+| GOAL_WIDTH / GOAL_HEIGHT | 7.32 / 2.44 (m, real spec) |
+| POST_RADIUS | 0.06 |
+| PENALTY_DISTANCE | 11 (ball at origin, goal-line at z = −11) |
+| PITCH_HALF_X / PITCH_HALF_Z | 20 / 15 (visual plane may be larger) |
+| BALL_RADIUS | 0.11 |
+| GRAVITY_Y | −9.81 |
+| SHOT_SPEED_MIN / MAX | 8 / 28 (m/s, linear in power 0–100) |
+| SHOT_LOFT_FACTOR | vertical velocity = power/100 × 6 m/s + aimHeight × 4 |
+| HIGH_POWER_ERROR | power > 85 ⇒ aim error up to ±0.5 m, linear from 0 at 85 to max at 100 |
+| POWER_METER_PERIOD_MS | 1200 (full 0→100→0 cycle) |
+| AIM_RETICLE_SPEED | 3.2 m/s across goal mouth, eased at edges |
+| KEEPER_DIVE_TIME_MS | 450 (commit → full extension) |
+| KEEPER_REACH | low zones 2.0 m from centre, high zones 1.7 m |
+| SETTLE_SPEED / SETTLE_STEPS | 0.05 m/s / 30 steps |
+| RATING_START / MIN / MAX | 50 / 1 / 99 |
+| RATING_WIN | +3 + floor(difficulty/2) · RATING_LOSS −2 |
+| DIFFICULTY | floor(rating/10), 0–9 → keeper correct-zone weight 30% + difficulty × 5% |
+| CAMERA | position (0, 2.2, 4.5) behind ball looking at goal centre (0, 1.2, −11), FOV 55° |
+
+These are starting values, expected to be tuned at M3/M4 playtest checkpoints — tune by editing `constants.ts` only.
+
 ### 4.4 destroy() checklist (all mandatory, in this order)
 1. `loop.stop()`
 2. `input.dispose()` + unsubscribe any `audio.onMuteChange`
@@ -95,7 +129,7 @@ Use `@dimforge/rapier3d-compat`: `import RAPIER from '@dimforge/rapier3d-compat'
 **M1 — Manifest + logic core.** Rewrite `manifest.ts` per §3. Implement `logic/` complete with unit tests in `tests/striker/` (shot state machine incl. power curve + high-power error; keeper distribution incl. history weighting with seeded rng; match rules incl. sudden death and early-decision cutoff — e.g. 3–0 after 3 ends it; career tick incl. rating clamps and fresh-career-on-undefined). Template's placeholder logic/renderer files deleted (list deletions for J first — CLAUDE.md rule). Target ≥ 25 focused tests.
 *CHECKPOINT M1: `npm run check` green. Commit `striker: manifest + pure logic core (M1)`.*
 
-**M2 — 3D world renders.** `render/` + `physics.ts` + minimal `index.ts`: game mounts, shows pitch/goal/player/keeper/ball from behind-player camera, ball drops and rolls under physics, resize works, destroy runs the full §4.4 checklist. No gameplay yet.
+**M2 — 3D world renders.** `render/` + `physics.ts` + minimal `index.ts` **built with the M5 dependency-injection shape from day one** (`createStrikerGame(ctx, deps)`; real `createRenderer`/`createPhysics` as defaults): game mounts, shows pitch/goal/player/keeper/ball from behind-player camera, ball drops and rolls under physics, resize works, destroy runs the full §4.4 checklist. No gameplay yet.
 *CHECKPOINT M2: check green + J plays it via `npm run dev`. Commit `striker: procedural 3D world + physics (M2)`.*
 
 **M3 — Playable penalty.** Shot mechanic wired (aim reticle, oscillating power meter UI, strike), keeper dives, outcome detection (goal/save/post/miss) with rebound handling, training scene loop complete.
@@ -104,7 +138,13 @@ Use `@dimforge/rapier3d-compat`: `import RAPIER from '@dimforge/rapier3d-compat'
 **M4 — Match + career + save.** Scene state machine complete (menu/training/match/results), best-of-5 vs AI, career tick applied and persisted, `reportScore` wired, Escape → in-game back-to-menu, menu → `requestExit()` to catalogue.
 *CHECKPOINT M4: check green + J plays a full match; save survives exit/re-enter. Commit `striker: match, career, persistence (M4)`.*
 
-**M5 — Lifecycle hardening + polish pass.** Extend `tests/striker/lifecycle.test.ts`: mount the real striker factory (jsdom: stub `WebGLRenderer` if headless GL unavailable — spy that every created geometry/material had `dispose()` called, renderer `dispose` + `forceContextLoss` called, rapier `free()` called, zero listeners left via binder spy). Add keeper dive tween, small juice (ball squash on kick optional), verify `audio.muted` respected if any sound was added (silence is acceptable for the slice). Confirm pause/resume behaves mid-power-meter.
+**M5 — Lifecycle hardening + polish pass.** jsdom has NO WebGL, so do NOT try to construct a real `WebGLRenderer` or a real rapier world in tests. Instead, structure `index.ts` for dependency injection from the start (M2): the factory internally delegates to `createStrikerGame(ctx, deps)` where `deps = { createRenderer, createPhysics }` defaults to the real implementations; export `createStrikerGame` for tests only. In `tests/striker/lifecycle.test.ts`, pass fakes and assert, after `destroy()`:
+1. fake renderer's `dispose()` and `forceContextLoss()` each called exactly once;
+2. every geometry/material the world-builder registered was disposed — have `render/world.ts` register disposables in a returned array, and assert `disposables.every(d => d.disposed)` via fakes;
+3. fake physics `free()` called exactly once;
+4. no listeners leak: spy `window.addEventListener`/`removeEventListener` (or assert via binder-fake) — every add matched by the AbortController dispose;
+5. RAF cancelled: reuse the `createLoop` stub pattern from `tests/lifecycle.test.ts` (`vi.stubGlobal('requestAnimationFrame', ...)`).
+Pure-logic modules stay tested with real code — fakes are ONLY for renderer/physics adapters. Also in M5: keeper dive tween polish, optional ball squash on kick, verify `audio.muted` respected if any sound was added (silence is acceptable for the slice), and confirm pause/resume behaves mid-power-meter (meter freezes, no state corruption).
 *CHECKPOINT M5 (= phase gate): `npm run check` green; J regression-plays all five games; `git diff` outside `src/games/striker/`, `tests/striker/`, and the two package files is empty. Commit `striker: lifecycle hardening (M5)`.*
 
 ## 6. Definition of done (mirror of PLAN.md Phase 6 + docs/adding-a-game.md DoD)
