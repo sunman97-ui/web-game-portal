@@ -187,12 +187,14 @@ export async function createStrikerGame(
 
       keeper.position.set(x, y, z);
 
-      // Body tilt for left/right zones (visual only)
+      // Body tilt for left/right zones (visual only).
+      // Camera looks down -z, so a POSITIVE z-rotation tips the head toward -x
+      // (the 'left' zone side) — head/hands must lead the dive, not the feet.
       if (diveZone) {
         if (diveZone.includes('left')) {
-          keeper.rotation.z = -progress * 1.2; // tilt left
+          keeper.rotation.z = progress * 1.2; // head leads toward -x
         } else if (diveZone.includes('right')) {
-          keeper.rotation.z = progress * 1.2; // tilt right
+          keeper.rotation.z = -progress * 1.2; // head leads toward +x
         } else {
           keeper.rotation.z = 0; // no tilt for centre
         }
