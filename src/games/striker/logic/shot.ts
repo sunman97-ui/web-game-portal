@@ -87,12 +87,13 @@ export function confirmPower(state: ShotState): ShotState {
  * Compute shot velocity from aim, power, and optional rng for accuracy error.
  * Power > 85 adds aim error (up to ±0.5m).
  *
- * Returns { vx, vy, vz } in m/s.
+ * Returns velocity { vx, vy, vz } in m/s, plus effectiveAimX and aimHeight
+ * (the actual aim point after error is applied) so shot history can be recorded.
  */
 export function computeShotVelocity(
   state: ShotState,
   rng: () => number = Math.random
-): { vx: number; vy: number; vz: number } {
+): { vx: number; vy: number; vz: number; effectiveAimX: number; aimHeight: number } {
   let aimX = state.aimX;
   const aimHeight = state.aimHeight;
   const power = state.power;
@@ -116,5 +117,5 @@ export function computeShotVelocity(
   // Vertical velocity: increases with power
   const vy = (power / 100) * SHOT_LOFT_FACTOR + aimHeight * 4;
 
-  return { vx, vy, vz };
+  return { vx, vy, vz, effectiveAimX: aimX, aimHeight };
 }

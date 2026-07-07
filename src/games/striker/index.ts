@@ -30,9 +30,9 @@ import {
   type GameScene,
 } from './scenes';
 import { confirmAim, moveAim, tickPowerMeter, confirmPower, computeShotVelocity } from './logic/shot';
-import { selectDiveZone, getKeeperTargetPosition } from './logic/keeper';
+import { selectDiveZone, getKeeperTargetPosition, getShotZone, recordShot } from './logic/keeper';
 import { getDifficulty, KEEPER_DIVE_TIME_MS, BALL_RADIUS } from './logic/constants';
-import { recordGoal, recordStop, isMatchFinished } from './logic/match';
+import { recordGoal, recordStop, isMatchFinished, nextRound } from './logic/match';
 import { deserializeCareer, serializeCareer, tickCareer } from './logic/career';
 import type { ShotOutcome } from './physics';
 
@@ -184,8 +184,12 @@ export async function createStrikerGame(
 
     if (!shotFlow) return;
 
-    const velocity = computeShotVelocity(shotFlow.shotState);
-    setBallState(world, ballBodyHandle, 0, BALL_RADIUS, 0, velocity.vx, velocity.vy, velocity.vz);
+    const { vx, vy, vz, effectiveAimX, aimHeight } = computeShotVelocity(shotFlow.shotState);
+    setBallState(world, ballBodyHandle, 0, BALL_RADIUS, 0, vx, vy, vz);
+
+    // Record shot in keeper history so difficulty adaptation learns the player's pattern
+    const zone = getShotZone(effectiveAimX, aimHeight);
+    shotFlow.keeperState = recordShot(shotFlow.keeperState, zone);
 
     // Start keeper dive animation
     const keeperTarget = getKeeperTargetPosition(shotFlow.keeperState.diveZone!);
@@ -338,8 +342,10 @@ export async function createStrikerGame(
             );
           } else {
             // Next shot in match
+            currentScene.matchState = nextRound(currentScene.matchState);
             currentScene = matchResetForNextShot(currentScene);
             initializeNewShot();
+            ui.updateMatchHUD(currentScene.matchState.round, currentScene.matchState.playerGoals, currentScene.matchState.stops);
           }
         }
       }

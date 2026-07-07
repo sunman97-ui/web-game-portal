@@ -201,4 +201,41 @@ describe('shot state machine', () => {
     expect(velRight.vx).toBeGreaterThan(0);
     expect(velLeft.vx).toBeCloseTo(-velRight.vx, 1);
   });
+
+  it('returns effectiveAimX matching aimX when power <= 85 (no error)', () => {
+    let state = createShotState();
+    state = confirmAim(state);
+    state.power = 85;
+    state.aimX = 1.5;
+
+    const result = computeShotVelocity(state, () => 0.5);
+    expect(result.effectiveAimX).toBeCloseTo(state.aimX, 5);
+  });
+
+  it('returns effectiveAimX differing from aimX when power > 85 (error applied)', () => {
+    let state = createShotState();
+    state = confirmAim(state);
+    state.power = 100;
+    state.aimX = 0;
+
+    // With rng = 0.0 (max negative error)
+    const result1 = computeShotVelocity(state, () => 0.0);
+    // With rng = 1.0 (max positive error)
+    const result2 = computeShotVelocity(state, () => 1.0);
+
+    // Both should differ from base aimX and from each other
+    expect(result1.effectiveAimX).not.toBeCloseTo(state.aimX, 2);
+    expect(result2.effectiveAimX).not.toBeCloseTo(state.aimX, 2);
+    expect(result1.effectiveAimX).not.toBeCloseTo(result2.effectiveAimX, 2);
+  });
+
+  it('returns aimHeight unchanged (passed through)', () => {
+    let state = createShotState();
+    state = confirmAim(state);
+    state.aimHeight = 1.5;
+    state.power = 50;
+
+    const result = computeShotVelocity(state);
+    expect(result.aimHeight).toBe(state.aimHeight);
+  });
 });

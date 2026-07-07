@@ -182,4 +182,23 @@ describe('match rules', () => {
     expect(state.stops).toBe(0);
     expect(state.outcome).toBe('player-win');
   });
+
+  it('nextRound is a no-op on finished match (regression: round should not advance past decision)', () => {
+    // Player wins 3-0
+    let state = createMatchState();
+    state = recordGoal(state);
+    state = nextRound(state);
+    state = recordGoal(state);
+    state = nextRound(state);
+    state = recordGoal(state); // p3-s0 → player-win
+
+    expect(state.outcome).toBe('player-win');
+    expect(state.round).toBe(3);
+
+    // Try to advance round: should not change
+    const beforeAdvance = state.round;
+    state = nextRound(state);
+    expect(state.round).toBe(beforeAdvance); // round should remain 3
+    expect(state.outcome).toBe('player-win'); // outcome unchanged
+  });
 });
