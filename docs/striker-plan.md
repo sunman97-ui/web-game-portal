@@ -83,11 +83,11 @@ Use `@dimforge/rapier3d-compat`: `import RAPIER from '@dimforge/rapier3d-compat'
 
 ### 4.3b Rapier collider/event recipe (use exactly this shape)
 - **World:** `new RAPIER.World({ x: 0, y: -9.81, z: 0 })`.
-- **Ball:** dynamic rigid body + `ColliderDesc.ball(BALL_RADIUS)`, restitution 0.65, friction 0.4, mass via density default; enable CCD (`setCcdEnabled(true)`) — the ball is fast and thin colliders will tunnel otherwise.
+- **Ball:** dynamic rigid body + `ColliderDesc.ball(BALL_RADIUS)`, restitution 0.65, friction 0.4, mass via density default; enable CCD (`setCcdEnabled(true)`) — the ball is fast and thin colliders will tunnel otherwise. **The ball collider MUST set `.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)`** — rapier emits no collision events unless at least one collider in a pair opts in; without this the event queue is silent and every outcome resolves as a miss. (Recipe gap found at M3 playtest, recorded here.)
 - **Ground:** fixed body, `ColliderDesc.cuboid(halfPitchX, 0.1, halfPitchZ)` at y = −0.1 (top surface at y = 0).
 - **Posts/crossbar:** fixed bodies, `ColliderDesc.cylinder(...)` matching the visual frame; restitution 0.7 (lively rebounds).
 - **Keeper:** kinematic position-based body + cuboid collider sized to the blocky model; each physics step, `setNextKinematicTranslation(...)` along the dive tween path so physics and visuals agree.
-- **Goal-line trigger:** fixed collider `ColliderDesc.cuboid(GOAL_WIDTH/2, GOAL_HEIGHT/2, 0.05)` centred just behind the line inside the frame, `.setSensor(true)`.
+- **Goal-line trigger:** fixed collider `ColliderDesc.cuboid(GOAL_WIDTH/2, GOAL_HEIGHT/2, 0.3)` centred at z = −(PENALTY_DISTANCE + 0.45) (fully behind the line — only a completely-crossed ball triggers), `.setSensor(true)`. CCD does not reliably wake sensors for fast bodies, hence the thickness; `stepPhysics` additionally keeps a positional goal check as a fallback. (Amended at M3 playtest — supersedes the original 0.05 half-depth.)
 - **Events:** create ONE `new RAPIER.EventQueue(true)`; step with `world.step(eventQueue)`; drain `eventQueue.drainCollisionEvents((h1, h2, started) => ...)` each step. Sensor+ball started-contact ⇒ GOAL. Keeper+ball contact before goal ⇒ SAVE. Post/bar contact ⇒ mark `hitWoodwork` and keep simulating until goal/settled. Ball settled (see §4.2) without goal ⇒ SAVE-rebound or MISS depending on whether keeper had touched it. Map collider handles to entities via a `Map<number, 'ball'|'keeper'|'goal-sensor'|'frame'|'ground'>` built at setup.
 
 ### 4.3c Tuning constants (single source: `logic/constants.ts` — import everywhere, tests included)
