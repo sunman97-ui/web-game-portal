@@ -28,7 +28,7 @@ rewrites the id. Your game appears in the catalogue immediately (`npm run dev`).
 Games import nothing outside their folder except `src/platform/` — ESLint
 enforces the boundary. Everything inside the folder is your private business.
 
-## 3. Wiring patterns (learned from Snake, Breakout, Minesweeper)
+## 3. Wiring patterns (learned from Snake, Breakout, Minesweeper, Fishing)
 
 Pick the loop style that fits the game — all three work:
 

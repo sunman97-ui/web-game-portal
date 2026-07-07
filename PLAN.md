@@ -3,7 +3,7 @@
 **Date:** 2026-07-06
 **Status:** Approved 2026-07-06 · Phases 0–4 complete 2026-07-06 · contract frozen (contract-v1) · next: Phase 5 (Harden)
 **Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
-**Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 3 games
+**Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 4 games
 
 ---
 
@@ -121,15 +121,16 @@ Everything else inside a game folder is that game's private business — raw Can
 - Navigating away → `destroy()`, then discard the container element entirely (belt-and-braces against DOM leaks even if a game's `destroy()` is imperfect).
 - Hash routing (`#/play/snake`) is deliberate: works on any static host with zero redirect/404 config.
 
-### 2.5 The three v1 games — chosen to stress the contract differently
+### 2.5 The four v1 games — chosen to stress the contract differently
 
 | Game | Rendering | Input | Loop style |
 |---|---|---|---|
 | Snake | Canvas 2D | Keyboard | Fixed-timestep tick |
 | Breakout | Canvas 2D | Pointer + keyboard | Continuous RAF w/ delta |
 | Minesweeper | Pure DOM/CSS grid | Click + right-click | No loop at all (event-driven) |
+| Fishing | Canvas 2D | Keyboard | Continuous RAF w/ delta (reflex state machine) |
 
-If the contract survives all three — especially loop-less, canvas-less Minesweeper — it's genuinely engine-agnostic, not accidentally canvas-shaped.
+If the contract survives all four — especially loop-less, canvas-less Minesweeper — it's genuinely engine-agnostic, not accidentally canvas-shaped. Fishing was added after Phase 4 through `new-game` plus the contract alone, with zero shell changes — real-world proof of the property Phase 6's "done when" targets.
 
 ### 2.6 Game internals convention: logic/render split
 
