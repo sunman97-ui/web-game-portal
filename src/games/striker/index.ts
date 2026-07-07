@@ -1,6 +1,7 @@
 /**
  * Striker game factory with dependency injection.
  * Supports real rendering/physics or test fakes via deps parameter.
+ * M4: Complete scene state machine (menu → training | match → results → menu).
  */
 
 import * as THREE from 'three';
@@ -11,10 +12,28 @@ import { createPhysicsWorld, freePhysicsWorld, stepPhysics, resetShot, setBallSt
 import { createRenderer } from './render/renderer';
 import { createWorld, updateCameraAspect } from './render/world';
 import { createUI } from './ui';
-import { createTrainingScene, startNewShot, recordOutcome, resetForNextShot, enterPowerStage, beginStrike } from './scenes';
+import {
+  createMenuScene,
+  createTrainingScene,
+  createMatchScene,
+  createResultsScene,
+  trainingStartNewShot,
+  trainingEnterPowerStage,
+  trainingBeginStrike,
+  trainingRecordOutcome,
+  trainingResetForNextShot,
+  matchStartNewShot,
+  matchEnterPowerStage,
+  matchBeginStrike,
+  matchRecordOutcome,
+  matchResetForNextShot,
+  type GameScene,
+} from './scenes';
 import { confirmAim, moveAim, tickPowerMeter, confirmPower, computeShotVelocity } from './logic/shot';
 import { selectDiveZone, getKeeperTargetPosition } from './logic/keeper';
 import { getDifficulty, KEEPER_DIVE_TIME_MS, BALL_RADIUS } from './logic/constants';
+import { recordGoal, recordStop, isMatchFinished } from './logic/match';
+import { deserializeCareer, serializeCareer, tickCareer } from './logic/career';
 import type { ShotOutcome } from './physics';
 
 export type CreateRenderer = typeof createRenderer;
@@ -68,8 +87,11 @@ export async function createStrikerGame(
   // === Create UI ===
   const ui = createUI(ctx.container);
 
-  // === Create training scene ===
-  let trainingScene = createTrainingScene();
+  // === Career management ===
+  let career = deserializeCareer(ctx.storage.get('career'));
+
+  // === Game state ===
+  let currentScene: GameScene = createMenuScene();
 
   // === Keeper dive animation state ===
   interface KeeperDiveState {
@@ -97,106 +119,169 @@ export async function createStrikerGame(
   const inputState = {
     aimDirection: 0 as -1 | 0 | 1,
     powerKeyDown: false,
-    powerLockTime: 0,
   };
 
-  // === Helper: start a new shot ===
-  function startNewShotFlow(): void {
-    trainingScene = startNewShot(trainingScene);
+  // === Helper: Initialize a new shot ===
+  function initializeNewShot(): void {
+    if (currentScene.type === 'training') {
+      currentScene = trainingStartNewShot(currentScene);
+    } else if (currentScene.type === 'match') {
+      currentScene = matchStartNewShot(currentScene);
+    }
+
     ui.hideOutcome();
     resetShot(world, physicsState, ballBodyHandle);
 
-    // Reset keeper to start position
+    // Reset keeper position
     keeperDive.active = false;
     keeper.position.set(0, 1, -11);
     keeper.rotation.set(0, 0, 0);
     setKeeperPosition(world, keeperBodyHandle, 0, 1, -11);
 
-    trainingScene.keeperState = selectDiveZone(
-      trainingScene.keeperState,
-      getDifficulty(50) // TODO: M4 - use actual career rating
-    );
+    // Select keeper dive zone
+    if (currentScene.type === 'training') {
+      currentScene.shotFlow.keeperState = selectDiveZone(
+        currentScene.shotFlow.keeperState,
+        getDifficulty(career.rating)
+      );
+    } else if (currentScene.type === 'match') {
+      currentScene.shotFlow.keeperState = selectDiveZone(
+        currentScene.shotFlow.keeperState,
+        getDifficulty(career.rating)
+      );
+    }
   }
 
-  // === Helper: record and display outcome ===
-  function recordOutcomeFlow(outcome: Exclude<ShotOutcome, null>): void {
-    trainingScene = recordOutcome(trainingScene, outcome as 'goal' | 'save' | 'miss' | 'post');
+  // === Helper: Record outcome and display ===
+  function handleOutcome(outcome: ShotOutcome): void {
+    if (!outcome || currentScene.type !== 'training' && currentScene.type !== 'match') return;
+
+    // Record in game state
+    if (currentScene.type === 'training') {
+      currentScene = trainingRecordOutcome(currentScene, outcome);
+    } else if (currentScene.type === 'match') {
+      // Apply to match state
+      if (outcome === 'goal') {
+        currentScene.matchState = recordGoal(currentScene.matchState);
+      } else {
+        currentScene.matchState = recordStop(currentScene.matchState);
+      }
+      currentScene = matchRecordOutcome(currentScene, outcome);
+
+      // Update HUD
+      ui.updateMatchHUD(currentScene.matchState.round, currentScene.matchState.playerGoals, currentScene.matchState.stops);
+    }
+
     ui.showOutcome(outcome);
     outcomeShowTime = 0;
-    // Keeper dive has ended by this point
   }
 
-  // === Helper: strike the ball ===
+  // === Helper: Strike the ball ===
   function strikeTheBall(): void {
-    const velocity = computeShotVelocity(trainingScene.shotState);
-    setBallState(
-      world,
-      ballBodyHandle,
-      0,
-      BALL_RADIUS,
-      0,
-      velocity.vx,
-      velocity.vy,
-      velocity.vz
-    );
+    const shotFlow = currentScene.type === 'training' || currentScene.type === 'match'
+      ? currentScene.shotFlow
+      : null;
+
+    if (!shotFlow) return;
+
+    const velocity = computeShotVelocity(shotFlow.shotState);
+    setBallState(world, ballBodyHandle, 0, BALL_RADIUS, 0, velocity.vx, velocity.vy, velocity.vz);
 
     // Start keeper dive animation
-    const keeperTarget = getKeeperTargetPosition(trainingScene.keeperState.diveZone!);
+    const keeperTarget = getKeeperTargetPosition(shotFlow.keeperState.diveZone!);
     keeperDive.active = true;
     keeperDive.startTime = 0;
-    keeperDive.startPos = { x: 0, y: 1, z: -11 }; // keeper start position
+    keeperDive.startPos = { x: 0, y: 1, z: -11 };
     keeperDive.targetPos = { x: keeperTarget.x, y: keeperTarget.y, z: -11 };
-    keeper.position.copy(new THREE.Vector3(keeperDive.startPos.x, keeperDive.startPos.y, keeperDive.startPos.z));
+  }
+
+  // === Helper: Transition to menu ===
+  function transitionToMenu(): void {
+    ui.hideMenuButtons();
+    ui.hideMatchHUD();
+    ui.hideResultsScreen();
+
+    // Reset keeper (in case mid-dive when transitioning)
+    keeperDive.active = false;
+    keeper.position.set(0, 1, -11);
+    keeper.rotation.set(0, 0, 0);
+    setKeeperPosition(world, keeperBodyHandle, 0, 1, -11);
+
+    currentScene = createMenuScene();
+    showMenuUI();
+  }
+
+  // === Helper: Show menu UI ===
+  function showMenuUI(): void {
+    ui.showMenuButtons(
+      () => {
+        // Training clicked
+        ui.hideMenuButtons();
+        currentScene = createTrainingScene();
+        initializeNewShot();
+      },
+      () => {
+        // Match clicked
+        ui.hideMenuButtons();
+        currentScene = createMatchScene();
+        initializeNewShot();
+        ui.updateMatchHUD(1, 0, 0);
+      },
+      () => {
+        // Exit clicked
+        ctx.requestExit();
+      }
+    );
   }
 
   // === Create loop ===
   const loop = createLoop((deltaMs) => {
+    // === Handle scene-specific input ===
+    if (currentScene.type === 'training' || currentScene.type === 'match') {
+      // Update aim
+      if (currentScene.shotFlow.state === 'aiming') {
+        currentScene.shotFlow.shotState = moveAim(currentScene.shotFlow.shotState, inputState.aimDirection, deltaMs);
+        ui.updateAimReticle(currentScene.shotFlow.shotState.aimX);
+      }
 
-    // === Update aim (during aim stage) ===
-    if (trainingScene.state === 'aiming') {
-      trainingScene.shotState = moveAim(trainingScene.shotState, inputState.aimDirection, deltaMs);
-      ui.updateAimReticle(trainingScene.shotState.aimX);
-    }
-
-    // === Update power meter (during power stage) ===
-    if (trainingScene.state === 'powering') {
-      trainingScene.shotState = tickPowerMeter(trainingScene.shotState, deltaMs);
-      ui.updatePowerMeter(trainingScene.shotState.power);
+      // Update power meter
+      if (currentScene.shotFlow.state === 'powering') {
+        currentScene.shotFlow.shotState = tickPowerMeter(currentScene.shotFlow.shotState, deltaMs);
+        ui.updatePowerMeter(currentScene.shotFlow.shotState.power);
+      }
     }
 
     // === Update keeper dive animation ===
-    if (keeperDive.active) {
+    if (keeperDive.active && (currentScene.type === 'training' || currentScene.type === 'match')) {
       keeperDive.startTime += deltaMs;
       const progress = Math.min(keeperDive.startTime / KEEPER_DIVE_TIME_MS, 1);
 
-      // Lateral x: linear interpolation
       const x = keeperDive.startPos.x + (keeperDive.targetPos.x - keeperDive.startPos.x) * progress;
       const z = keeperDive.startPos.z + (keeperDive.targetPos.z - keeperDive.startPos.z) * progress;
 
-      // Vertical y: arc based on dive zone (low = dip down, high = overshoot up)
-      const diveZone = trainingScene.keeperState.diveZone;
+      // Vertical y: arc based on dive zone
+      const diveZone = currentScene.shotFlow.keeperState.diveZone;
       const isLow = diveZone && diveZone.includes('low');
       let y = keeperDive.startPos.y + (keeperDive.targetPos.y - keeperDive.startPos.y) * progress;
       if (isLow) {
-        // Low dives: dip down arc (negative sine bump)
         y -= 0.35 * Math.sin(progress * Math.PI);
       } else {
-        // High dives: overshoot up arc (positive sine bump)
         y += 0.25 * Math.sin(progress * Math.PI);
       }
 
       keeper.position.set(x, y, z);
 
-      // Body tilt for left/right zones (visual only).
-      // Camera looks down -z, so a POSITIVE z-rotation tips the head toward -x
-      // (the 'left' zone side) — head/hands must lead the dive, not the feet.
+      // Body tilt for left/right zones (visual-only; collider only tracks x/y position)
+      // IMPORTANT: Camera looks down −z, so POSITIVE rotation.z tips the head toward −x (left).
+      // Left dives: +progress * 1.2; right dives: −progress * 1.2. This makes hands lead the dive.
+      // (Do not "fix" the sign convention — it was deliberately set this way in M3.)
       if (diveZone) {
         if (diveZone.includes('left')) {
-          keeper.rotation.z = progress * 1.2; // head leads toward -x
+          keeper.rotation.z = progress * 1.2; // positive = tilt toward −x (left side)
         } else if (diveZone.includes('right')) {
-          keeper.rotation.z = -progress * 1.2; // head leads toward +x
+          keeper.rotation.z = -progress * 1.2; // negative = tilt toward +x (right side)
         } else {
-          keeper.rotation.z = 0; // no tilt for centre
+          keeper.rotation.z = 0;
         }
       }
 
@@ -212,21 +297,64 @@ export async function createStrikerGame(
       outcomeShowTime += deltaMs;
       if (outcomeShowTime >= OUTCOME_DISPLAY_MS) {
         outcomeShowTime = null;
-        trainingScene = resetForNextShot(trainingScene);
-        startNewShotFlow();
+
+        if (currentScene.type === 'training') {
+          currentScene = trainingResetForNextShot(currentScene);
+          initializeNewShot();
+        } else if (currentScene.type === 'match') {
+          // Check if match is finished
+          if (isMatchFinished(currentScene.matchState)) {
+            // Transition to results
+            const careerBefore = career;
+            const isWin = currentScene.matchState.outcome === 'player-win';
+            const careerAfter = tickCareer(career, currentScene.matchState.playerGoals, isWin);
+            career = careerAfter;
+
+            // Save career
+            ctx.storage.set('career', serializeCareer(careerAfter));
+
+            // Report score
+            ctx.reportScore(careerAfter.rating);
+
+            const matchState = currentScene.matchState;
+            currentScene = createResultsScene(
+              matchState.outcome,
+              matchState.playerGoals,
+              matchState.stops,
+              careerBefore,
+              careerAfter
+            );
+
+            ui.hideMatchHUD();
+            ui.showResultsScreen(
+              currentScene.matchOutcome,
+              currentScene.matchGoals,
+              currentScene.matchStops,
+              currentScene.careerBefore.rating,
+              currentScene.careerAfter.rating,
+              () => {
+                transitionToMenu();
+              }
+            );
+          } else {
+            // Next shot in match
+            currentScene = matchResetForNextShot(currentScene);
+            initializeNewShot();
+          }
+        }
       }
     }
 
-    // === Accumulate delta time for fixed physics step ===
+    // === Step physics ===
     accumulatedTime += deltaMs;
 
-    // === Step physics at fixed 1/60s ===
     while (accumulatedTime >= PHYSICS_STEP) {
       const { outcome } = stepPhysics(world, physicsState, ballBodyHandle, entityMap, eventQueue);
 
-      // === Outcome detection: resolve and display ===
-      if (outcome && trainingScene.state === 'striking') {
-        recordOutcomeFlow(outcome);
+      // Detect outcome during striking
+      if (outcome && (currentScene.type === 'training' || currentScene.type === 'match') &&
+          currentScene.shotFlow.state === 'striking') {
+        handleOutcome(outcome);
       }
 
       accumulatedTime -= PHYSICS_STEP;
@@ -243,23 +371,27 @@ export async function createStrikerGame(
   // === Create input ===
   const input = createInputBinder();
 
-  // Escape to exit
+  // Escape: menu→requestExit, training/match/results→menu
   input.on<KeyboardEvent>(window, 'keydown', (event) => {
     if (event.key === 'Escape') {
-      ctx.requestExit();
+      if (currentScene.type === 'menu') {
+        ctx.requestExit();
+      } else if (currentScene.type === 'training' || currentScene.type === 'match' || currentScene.type === 'results') {
+        transitionToMenu();
+      }
     }
   });
 
   // Left arrow: aim left
   input.on<KeyboardEvent>(window, 'keydown', (event) => {
-    if (event.key === 'ArrowLeft') {
+    if (event.key === 'ArrowLeft' && (currentScene.type === 'training' || currentScene.type === 'match')) {
       inputState.aimDirection = -1;
     }
   });
 
   // Right arrow: aim right
   input.on<KeyboardEvent>(window, 'keydown', (event) => {
-    if (event.key === 'ArrowRight') {
+    if (event.key === 'ArrowRight' && (currentScene.type === 'training' || currentScene.type === 'match')) {
       inputState.aimDirection = 1;
     }
   });
@@ -273,18 +405,27 @@ export async function createStrikerGame(
 
   // Space: confirm aim → power, or lock power → strike
   input.on<KeyboardEvent>(window, 'keydown', (event) => {
-    if (event.code === 'Space' || event.key === 'Enter') {
+    if ((event.code === 'Space' || event.key === 'Enter') &&
+        (currentScene.type === 'training' || currentScene.type === 'match')) {
       event.preventDefault();
 
-      if (trainingScene.state === 'aiming') {
+      if (currentScene.shotFlow.state === 'aiming') {
         // Confirm aim, enter power stage
-        trainingScene.shotState = confirmAim(trainingScene.shotState);
-        trainingScene = enterPowerStage(trainingScene);
+        currentScene.shotFlow.shotState = confirmAim(currentScene.shotFlow.shotState);
+        if (currentScene.type === 'training') {
+          currentScene = trainingEnterPowerStage(currentScene);
+        } else if (currentScene.type === 'match') {
+          currentScene = matchEnterPowerStage(currentScene);
+        }
         inputState.powerKeyDown = true;
-      } else if (trainingScene.state === 'powering') {
+      } else if (currentScene.shotFlow.state === 'powering') {
         // Lock power, strike
-        trainingScene.shotState = confirmPower(trainingScene.shotState);
-        trainingScene = beginStrike(trainingScene);
+        currentScene.shotFlow.shotState = confirmPower(currentScene.shotFlow.shotState);
+        if (currentScene.type === 'training') {
+          currentScene = trainingBeginStrike(currentScene);
+        } else if (currentScene.type === 'match') {
+          currentScene = matchBeginStrike(currentScene);
+        }
         strikeTheBall();
         inputState.powerKeyDown = false;
       }
@@ -306,8 +447,8 @@ export async function createStrikerGame(
       audioUnsubscribe = ctx.audio.onMuteChange(() => {
         // Silence game audio when muted (M5: implement actual audio)
       });
-      // Start first shot flow on game start
-      startNewShotFlow();
+      // Show menu on start
+      showMenuUI();
     },
 
     pause() {

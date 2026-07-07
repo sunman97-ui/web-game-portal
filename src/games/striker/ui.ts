@@ -1,15 +1,37 @@
 /**
- * DOM UI overlays for Striker: aim reticle, power meter, outcome display.
+ * DOM UI overlays for Striker: menus, HUD, aim reticle, power meter, outcomes, results.
  * Creates and manages HTML elements overlaid on the game canvas.
  */
 
 import { GOAL_WIDTH } from './logic/constants';
+import type { MatchOutcome } from './logic/match';
 
 export interface UIManager {
+  // Menu
+  showMenuButtons(onTraining: () => void, onMatch: () => void, onExit: () => void): void;
+  hideMenuButtons(): void;
+
+  // Match HUD
+  updateMatchHUD(round: number, playerGoals: number, keeperStops: number): void;
+  hideMatchHUD(): void;
+
+  // Results screen
+  showResultsScreen(
+    outcome: MatchOutcome,
+    playerGoals: number,
+    keeperStops: number,
+    ratingBefore: number,
+    ratingAfter: number,
+    onContinue: () => void
+  ): void;
+  hideResultsScreen(): void;
+
+  // Shot HUD
   updateAimReticle(aimX: number): void;
   updatePowerMeter(power: number): void;
   showOutcome(outcome: 'goal' | 'save' | 'miss' | 'post'): void;
   hideOutcome(): void;
+
   dispose(): void;
 }
 
@@ -24,6 +46,101 @@ export function createUI(container: HTMLElement): UIManager {
   uiContainer.style.height = '100%';
   uiContainer.style.pointerEvents = 'none';
   container.appendChild(uiContainer);
+
+  // === Menu Buttons ===
+  const menuPanel = document.createElement('div');
+  menuPanel.style.position = 'absolute';
+  menuPanel.style.top = '50%';
+  menuPanel.style.left = '50%';
+  menuPanel.style.transform = 'translate(-50%, -50%)';
+  menuPanel.style.background = 'rgba(0, 0, 0, 0.8)';
+  menuPanel.style.padding = '40px';
+  menuPanel.style.borderRadius = '10px';
+  menuPanel.style.textAlign = 'center';
+  menuPanel.style.display = 'none';
+  menuPanel.style.zIndex = '200';
+  menuPanel.style.pointerEvents = 'auto';
+  uiContainer.appendChild(menuPanel);
+
+  const menuTitle = document.createElement('h1');
+  menuTitle.textContent = 'Striker';
+  menuTitle.style.color = 'white';
+  menuTitle.style.marginBottom = '30px';
+  menuPanel.appendChild(menuTitle);
+
+  const buttonStyle = {
+    display: 'block',
+    width: '200px',
+    padding: '12px',
+    margin: '10px auto',
+    background: '#007acc',
+    color: 'white',
+    border: 'none',
+    borderRadius: '4px',
+    cursor: 'pointer',
+    fontSize: '16px',
+    fontWeight: 'bold',
+  };
+
+  const trainingBtn = document.createElement('button');
+  trainingBtn.textContent = 'Training';
+  Object.assign(trainingBtn.style, buttonStyle);
+  menuPanel.appendChild(trainingBtn);
+
+  const matchBtn = document.createElement('button');
+  matchBtn.textContent = 'Match';
+  Object.assign(matchBtn.style, buttonStyle);
+  menuPanel.appendChild(matchBtn);
+
+  const exitBtn = document.createElement('button');
+  exitBtn.textContent = 'Exit';
+  Object.assign(exitBtn.style, buttonStyle);
+  exitBtn.style.background = '#cc0000';
+  menuPanel.appendChild(exitBtn);
+
+  // === Match HUD ===
+  const matchHUD = document.createElement('div');
+  matchHUD.style.position = 'absolute';
+  matchHUD.style.top = '20px';
+  matchHUD.style.left = '20px';
+  matchHUD.style.color = 'white';
+  matchHUD.style.fontSize = '18px';
+  matchHUD.style.fontWeight = 'bold';
+  matchHUD.style.display = 'none';
+  matchHUD.style.textShadow = '2px 2px 4px rgba(0, 0, 0, 0.8)';
+  uiContainer.appendChild(matchHUD);
+
+  // === Results Screen ===
+  const resultsPanel = document.createElement('div');
+  resultsPanel.style.position = 'absolute';
+  resultsPanel.style.top = '50%';
+  resultsPanel.style.left = '50%';
+  resultsPanel.style.transform = 'translate(-50%, -50%)';
+  resultsPanel.style.background = 'rgba(0, 0, 0, 0.9)';
+  resultsPanel.style.padding = '40px';
+  resultsPanel.style.borderRadius = '10px';
+  resultsPanel.style.textAlign = 'center';
+  resultsPanel.style.color = 'white';
+  resultsPanel.style.display = 'none';
+  resultsPanel.style.zIndex = '200';
+  resultsPanel.style.pointerEvents = 'auto';
+  resultsPanel.style.minWidth = '300px';
+  uiContainer.appendChild(resultsPanel);
+
+  const resultsTitle = document.createElement('h2');
+  resultsTitle.style.marginBottom = '20px';
+  resultsPanel.appendChild(resultsTitle);
+
+  const resultsContent = document.createElement('div');
+  resultsContent.style.marginBottom = '20px';
+  resultsContent.style.fontSize = '16px';
+  resultsContent.style.lineHeight = '1.8';
+  resultsPanel.appendChild(resultsContent);
+
+  const continueBtn = document.createElement('button');
+  continueBtn.textContent = 'Continue';
+  Object.assign(continueBtn.style, buttonStyle);
+  resultsPanel.appendChild(continueBtn);
 
   // === Aim Reticle ===
   const aimReticle = document.createElement('div');
@@ -79,10 +196,52 @@ export function createUI(container: HTMLElement): UIManager {
   uiContainer.appendChild(outcomeDisplay);
 
   return {
+    showMenuButtons(onTraining, onMatch, onExit) {
+      trainingBtn.onclick = onTraining;
+      matchBtn.onclick = onMatch;
+      exitBtn.onclick = onExit;
+      menuPanel.style.display = 'block';
+    },
+
+    hideMenuButtons() {
+      menuPanel.style.display = 'none';
+    },
+
+    updateMatchHUD(round, playerGoals, keeperStops) {
+      matchHUD.innerHTML = `Round ${round}/5<br>Goals: ${playerGoals} | Stops: ${keeperStops}`;
+      matchHUD.style.display = 'block';
+    },
+
+    hideMatchHUD() {
+      matchHUD.style.display = 'none';
+    },
+
+    showResultsScreen(outcome, playerGoals, keeperStops, ratingBefore, ratingAfter, onContinue) {
+      const outcomeText = outcome === 'player-win' ? '🎉 YOU WIN!' : '😢 YOU LOSE';
+      const ratingChange = ratingAfter - ratingBefore;
+      const ratingChangeText = ratingChange > 0 ? `+${ratingChange}` : `${ratingChange}`;
+
+      resultsTitle.textContent = outcomeText;
+      resultsTitle.style.color = outcome === 'player-win' ? '#00ff00' : '#ff6b6b';
+
+      resultsContent.innerHTML = `
+        <div>Goals: ${playerGoals}</div>
+        <div>Stops: ${keeperStops}</div>
+        <div style="margin-top: 20px; font-size: 18px;">
+          Rating: ${ratingBefore} → ${ratingAfter} (${ratingChangeText})
+        </div>
+      `;
+
+      continueBtn.onclick = onContinue;
+      resultsPanel.style.display = 'block';
+    },
+
+    hideResultsScreen() {
+      resultsPanel.style.display = 'none';
+    },
+
     updateAimReticle(aimX: number) {
-      // Map aimX (-GOAL_WIDTH/2 to GOAL_WIDTH/2) to screen position
-      // Assuming 16:9 aspect ratio, goal width spans middle portion of screen
-      const goalWidthPixels = window.innerWidth * 0.5; // rough estimate
+      const goalWidthPixels = window.innerWidth * 0.5;
       const pixelOffset = (aimX / GOAL_WIDTH) * goalWidthPixels;
       aimReticle.style.transform = `translateX(calc(-50% + ${pixelOffset}px))`;
       aimReticle.style.display = 'block';
