@@ -1,7 +1,7 @@
 # Web Game Portal — Implementation Plan
 
 **Date:** 2026-07-06
-**Status:** Approved 2026-07-06 · Phases 0–5 complete 2026-07-07 · contract frozen (contract-v1) · next: Phase 6 (Deploy)
+**Status:** Approved 2026-07-06 · Phases 0–5 complete 2026-07-07 · contract frozen (contract-v1) · Phases 6–10 added 2026-07-07 · next: Phase 6 (Advanced game — vertical slice)
 **Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
 **Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 4 games
 
@@ -144,12 +144,13 @@ Each game separates a **pure logic module** (state in → state out; no DOM, no 
 - `npm run new-game -- --id foo` scaffolds from `_template/` and renames — keeps the "add a game" path frictionless and consistent.
 - **Storage versioning:** `ScopedStorage` writes every value as an envelope `{ v: 1, data }`. On version mismatch: migrate if trivial, otherwise discard. Stale data must never crash a game. (Trade-off accepted: a discard loses old best scores.)
 - **Asset budget:** thumbnails are WebP, ≤ 50 KB, `loading="lazy"` on catalogue tiles. Checked at phase review (no tooling gate in v1).
+- **3D asset budget (Phase 6+):** models GLB with Draco/meshopt compression, per-game asset total ≤ 5 MB, loaded only inside the game's lazy chunk. Catalogue payload unaffected. CC0 low-poly sources (Kenney, Quaternius) acceptable for v1 art.
 - `.editorconfig` alongside Prettier.
 - Scripts: `dev`, `build`, `preview`, `test`, `lint`, `typecheck`, `new-game`, and `check` = typecheck + lint + test in one command — the exact command CI runs, so local and CI cannot disagree.
 
 ## 4. Deployment
 
-**Do not deploy before Phase 6.** No pushing to GitHub, wiring Cloudflare Pages, running `wrangler pages deploy`, or standing up GitHub Pages happens before the final phase — not even for interim checks. Earlier phases are verified locally only (`npm run build` + `preview`). Deploying is the very last thing that happens in this project.
+**Do not deploy before Phase 10 (the final phase).** No pushing to GitHub, wiring Cloudflare Pages, running `wrangler pages deploy`, or standing up GitHub Pages happens before the final phase — not even for interim checks. Earlier phases are verified locally only (`npm run build` + `preview`). Deploying is the very last thing that happens in this project.
 
 Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare Pages git integration** (build `npm run build`, output `dist`) — every push to `main` deploys automatically, and each branch gets a preview URL. Until the repo is on GitHub, `npx wrangler pages deploy dist` covers manual deploys. GitHub Pages is the fallback (hash routing means either works unmodified). Once on GitHub, add a minimal CI workflow (typecheck + lint + test + build on push) so `main` is always green.
 
@@ -167,11 +168,19 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 
 **Phase 5 — Harden.** ✅ **Done 2026-07-07** (commits `6a94215`, `ce64594`, `deef033`, `3119f96`, `41f38d6`). Fishing folded into the v1 game list and contributor guide; added `router.ts`/`overlay.ts` unit tests (132 tests, 12 files, all green); added favicon, meta description/theme-color, and `robots.txt` for Lighthouse; wrote `README.md`. Verified on J's machine: `npm run check` + `build` green, all four games manually played through via `npm run dev`, Lighthouse (mobile) clean — Performance 99, Accessibility 100, Best Practices 100, SEO 100. No deploying in this phase — see Phase 6. *Done when: everything is verified locally (`npm run check` + `build` + `preview`), docs finalized, nothing pushed to a live host yet.*
 
-**Phase 6 — Deploy.** The only phase where deployment happens. Push the repo to GitHub, wire up Cloudflare Pages (or `wrangler pages deploy dist` / GitHub Pages fallback) per §4, add the CI workflow. *Done when: live URL, and adding a 4th game requires touching only `src/games/`.*
+**Phase 6 — Advanced game: "Striker" vertical slice (spike).** A Jumpers-for-Goalposts-style 3D football career game, built as a self-contained spike: Three.js + rapier (Rust→WASM) + GLTF pipeline live entirely inside `src/games/striker/` (root `package.json` deps are fine — code-splitting keeps them out of every other chunk). Contract-v1 untouched; no shell or platform changes permitted this phase. Scope is a vertical slice: one 3D training mini-game + one match segment + a career progression tick persisted via ScopedStorage. Kits via texture swaps on shared player models; low-poly CC0 assets. Logic/render split enforced: match/career simulation as pure TS modules (Vitest, no mocking); Three.js confined to the renderer. `destroy()` must dispose all GL resources (geometries, materials, textures, renderer) and the physics world — extend the lifecycle test to assert WebGL context release. *Done when: slice playable start-to-finish, saves persist, lifecycle + disposal tests green, `npm run check` green, `git diff` outside `src/games/striker/` is empty, asset budget (§3) met.*
+
+**Phase 7 — Platform v2 extraction (conditional).** Review the spike: promote only *proven-reusable* pieces (candidates: GLTF asset loader, scene/state-machine helper, save-slot storage v2) into an additive `src/platform/` extension with `apiVersion` on the manifest. v1 games and contract-v1 remain byte-identical; shell hosts both versions. **Skipping this phase is a valid outcome** — if nothing warrants extraction, record that decision here and move on. *Done when: either contract-v2 tagged with the v1 suite untouched and green, or a documented decision to skip.*
+
+**Phase 8 — Full career game (optional).** Expand the slice into a compact career sim: seasons, stats, progression arc, end state. Scope capped in writing at phase start; game-feel/animation polish included here, not deferred. *Done when: complete career loop playable, all gates green.*
+
+**Phase 9 — Aesthetics & branding.** Step 1: design exploration — 2–3 portal identity options (name, logo, palette, typography, tile art direction) presented for J's selection. Step 2: implement the chosen identity across catalogue, overlay, stage chrome, favicon, README. *Done when: consistent identity applied, Lighthouse scores hold (Perf ≥ 95, A11y 100), all gates green.*
+
+**Phase 10 — Deploy.** The only phase where deployment happens. Push the repo to GitHub, wire up Cloudflare Pages (or `wrangler pages deploy dist` / GitHub Pages fallback) per §4, add the CI workflow. *Done when: live URL, and adding a game requires touching only `src/games/`.*
 
 ## 6. Explicitly out of scope for v1 (architecture allows later)
 
-Global leaderboards (needs backend + anti-cheat), accounts/saved progress, multiplayer, touch-first control schemes for the keyboard games, per-game asset pipelines.
+Global leaderboards (needs backend + anti-cheat), accounts/saved progress, multiplayer, touch-first control schemes for the keyboard games. (Per-game asset pipelines moved into scope via Phase 6.)
 
 ## 7. Risks & mitigations
 
@@ -180,6 +189,8 @@ Global leaderboards (needs backend + anti-cheat), accounts/saved progress, multi
 - **Scope creep per game** → each v1 game is capped at "small classic, one sitting to play"; polish lives in Phase 4, not per-game.
 - **Big-bang commits / phase drift** → commit per logical unit, at minimum per phase; a phase is only "done" when build + lint + test are green and committed.
 - **A broken game taking down the portal** → the stage wraps mount/start in an error boundary: on throw, show an error panel + back button; catalogue and other games unaffected.
+- **WebGL/GPU resource leaks** → disposal contract in Phase 6 + lifecycle test extended to assert context release; fresh container per mount remains the backstop.
+- **3D content scope creep (the 80% problem)** → Phase 6 is a strictly-capped vertical slice; full career sim is quarantined in optional Phase 8 with its own written scope cap.
 
 ## 8. Assumptions verified while planning
 
