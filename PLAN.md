@@ -1,7 +1,7 @@
 # Web Game Portal — Implementation Plan
 
 **Date:** 2026-07-06
-**Status:** Approved 2026-07-06 · Phases 0–5 complete 2026-07-07 · contract frozen (contract-v1) · Phases 6–10 added 2026-07-07 · next: Phase 6 (Advanced game — vertical slice)
+**Status:** Approved 2026-07-06 · Phases 0–6 complete 2026-07-08 · contract frozen (contract-v1) · Phases 6–10 added 2026-07-07 · repo published to GitHub (private) + branch workflow adopted 2026-07-08 (§4) · next: Phase 7 (Platform v2 extraction — assess)
 **Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
 **Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 4 games
 
@@ -25,7 +25,7 @@ Modularity rests on three things:
 
 Standalone repo at `C:\dev\web-game-portal` with its own `.gitignore` (`node_modules/`, `dist/`) and `CLAUDE.md`.
 
-```
+```text
 web-game-portal/
 ├── index.html
 ├── package.json
@@ -124,7 +124,7 @@ Everything else inside a game folder is that game's private business — raw Can
 ### 2.5 The four v1 games — chosen to stress the contract differently
 
 | Game | Rendering | Input | Loop style |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Snake | Canvas 2D | Keyboard | Fixed-timestep tick |
 | Breakout | Canvas 2D | Pointer + keyboard | Continuous RAF w/ delta |
 | Minesweeper | Pure DOM/CSS grid | Click + right-click | No loop at all (event-driven) |
@@ -150,7 +150,11 @@ Each game separates a **pure logic module** (state in → state out; no DOM, no 
 
 ## 4. Deployment
 
-**Do not deploy before Phase 10 (the final phase).** No pushing to GitHub, wiring Cloudflare Pages, running `wrangler pages deploy`, or standing up GitHub Pages happens before the final phase — not even for interim checks. Earlier phases are verified locally only (`npm run build` + `preview`). Deploying is the very last thing that happens in this project.
+**Do not deploy before Phase 10 (the final phase).** Deploying — wiring Cloudflare Pages, running `wrangler pages deploy`, standing up GitHub Pages, or producing any live URL — happens only in Phase 10, not even for interim checks. Phases are verified locally (`npm run build` + `preview`).
+
+**Publishing ≠ deploying (amended 2026-07-08, end of Phase 6).** The original rule bundled "push to GitHub" into the deploy ban; its intent was to prevent anything going *live* early. The repo is now published to GitHub as a **private** repository for backup, PR-based review, and CI. This changes nothing about deployment: the repo stays private, and no one — including any coding agent — configures Cloudflare Pages, GitHub Pages, or any hosting against it before Phase 10.
+
+**Branch workflow (from Phase 7 onward):** all work happens on short-lived branches off `main` (named per unit of work, e.g. `phase-7-extraction`), pushed and merged via GitHub PRs using **merge commits** (preserving the per-logical-unit commit history required by `CLAUDE.md`). A branch merges only at an approved checkpoint with CI green; `main` is therefore always the last approved, verified state. Minimal CI (typecheck + lint + test + build on push) is active from publication — pulled forward from Phase 10.
 
 Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare Pages git integration** (build `npm run build`, output `dist`) — every push to `main` deploys automatically, and each branch gets a preview URL. Until the repo is on GitHub, `npx wrangler pages deploy dist` covers manual deploys. GitHub Pages is the fallback (hash routing means either works unmodified). Once on GitHub, add a minimal CI workflow (typecheck + lint + test + build on push) so `main` is always green.
 
@@ -176,7 +180,7 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 
 **Phase 9 — Aesthetics & branding.** Step 1: design exploration — 2–3 portal identity options (name, logo, palette, typography, tile art direction) presented for J's selection. Step 2: implement the chosen identity across catalogue, overlay, stage chrome, favicon, README. *Done when: consistent identity applied, Lighthouse scores hold (Perf ≥ 95, A11y 100), all gates green.*
 
-**Phase 10 — Deploy.** The only phase where deployment happens. Push the repo to GitHub, wire up Cloudflare Pages (or `wrangler pages deploy dist` / GitHub Pages fallback) per §4, add the CI workflow. *Done when: live URL, and adding a game requires touching only `src/games/`.*
+**Phase 10 — Deploy.** The only phase where deployment happens. Scope reduced 2026-07-08: the GitHub push and CI workflow moved to end of Phase 6 (§4). Remaining: wire up Cloudflare Pages against the repo (or `wrangler pages deploy dist` / GitHub Pages fallback) per §4, and decide repo visibility. *Done when: live URL, and adding a game requires touching only `src/games/`.*
 
 ## 6. Explicitly out of scope for v1 (architecture allows later)
 
