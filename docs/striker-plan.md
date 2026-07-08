@@ -1,5 +1,7 @@
 # Striker — Implementation Guide (Phase 6 vertical slice)
 
+**Document steps completed:** 2026-07-08
+
 **Audience:** the implementing agent (Claude Code session). Follow this document exactly. Where this document and your own judgement conflict, this document wins; if it seems wrong, STOP and flag it to J instead of improvising.
 
 **Context:** `PLAN.md` (repo root) is the project source of truth — read §2 (architecture), §3 (quality gates), and Phase 6 in §5 before writing any code. `CLAUDE.md` rules apply. This guide implements Phase 6 only.

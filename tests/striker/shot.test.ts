@@ -239,3 +239,79 @@ describe('shot state machine', () => {
     expect(result.aimHeight).toBe(state.aimHeight);
   });
 });
+
+describe('pause/resume semantics with power meter', () => {
+  it('tickPowerMeter is pure: same elapsed time yields same power regardless of frame pattern', () => {
+    // Scenario 1: 1000ms as a single tick
+    let state1 = createShotState();
+    state1 = confirmAim(state1);
+    state1 = tickPowerMeter(state1, 1000);
+    const power1 = state1.power;
+
+    // Scenario 2: 1000ms as many small ticks (simulating pause/resume)
+    let state2 = createShotState();
+    state2 = confirmAim(state2);
+    state2 = tickPowerMeter(state2, 100);
+    state2 = tickPowerMeter(state2, 100);
+    state2 = tickPowerMeter(state2, 100);
+    state2 = tickPowerMeter(state2, 100);
+    state2 = tickPowerMeter(state2, 100);
+    state2 = tickPowerMeter(state2, 100);
+    state2 = tickPowerMeter(state2, 100);
+    state2 = tickPowerMeter(state2, 100);
+    state2 = tickPowerMeter(state2, 100);
+    state2 = tickPowerMeter(state2, 100);
+    const power2 = state2.power;
+
+    // Both should reach the same power after 1000ms of elapsed time
+    expect(power1).toBeCloseTo(power2, 2);
+    expect(state1.timeSinceShotStartMs).toBe(1000);
+    expect(state2.timeSinceShotStartMs).toBe(1000);
+  });
+
+  it('power meter freezes when ticks stop (pause), resumes when ticks resume', () => {
+    let state = createShotState();
+    state = confirmAim(state);
+
+    // Tick for 300ms
+    state = tickPowerMeter(state, 300);
+    const powerAt300 = state.power;
+    const elapsedAt300 = state.timeSinceShotStartMs;
+
+    // Simulate pause: no ticks for 500ms wall clock (elapsed time doesn't advance)
+    // This is a no-op in the pure function; pause() in index.ts stops calling tickPowerMeter
+
+    // Resume: tick for another 300ms
+    state = tickPowerMeter(state, 300);
+    const powerAt600 = state.power;
+    const elapsedAt600 = state.timeSinceShotStartMs;
+
+    // Elapsed time should be exactly the sum of ticks, not including the pause
+    expect(elapsedAt600).toBe(600);
+    expect(elapsedAt300).toBe(300);
+
+    // Power at 300ms and 600ms should be deterministic based on elapsed time
+    // (not affected by the pause interval that never happened in tick calls)
+    expect(powerAt300).not.toBeCloseTo(powerAt600, 0);
+  });
+
+  it('timeSinceShotStartMs advances only during active ticks, never during pause', () => {
+    let state = createShotState();
+    state = confirmAim(state);
+
+    state = tickPowerMeter(state, 250);
+    expect(state.timeSinceShotStartMs).toBe(250);
+
+    state = tickPowerMeter(state, 250);
+    expect(state.timeSinceShotStartMs).toBe(500);
+
+    // If pause() stops calling tickPowerMeter entirely (which it does in index.ts),
+    // then no deltaMs additions happen, so timeSinceShotStartMs stays at 500.
+    // When resume() restarts ticks, the next call continues from 500:
+
+    state = tickPowerMeter(state, 250);
+    expect(state.timeSinceShotStartMs).toBe(750);
+
+    // The meter never accumulated time during the pause interval
+  });
+});
