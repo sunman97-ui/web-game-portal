@@ -25,7 +25,7 @@
 ## 2. Milestones — STOP at each checkpoint (protocol per striker-plan §5/§7)
 
 **M0 — Asset audit (no code).** Deliverable: `docs/asset-audit-8a.md` table — for each needed item (player model, keeper model, run/kick/dive/idle/celebrate clips, stadium props, pitch/sky textures): candidate source, license, format, est. size, gap. The ONLY real unknown is the goalkeeper dive clip; resolve it here (Mixamo search terms: "goalkeeper", "soccer", "dive", "save"; fallback options in priority order: retarget generic jump/fall clip · J authors one clip in Blender on the CC0 rig · keep procedural dive for keeper only). J executes the downloads per your instructions.
-*Checkpoint M0: audit doc reviewed; J confirms assets acquired into `assets/` + LICENSES.md drafted.*
+✅ *Checkpoint M0 passed: audit doc reviewed; assets acquired into `assets/` (`player.glb`); LICENSES.md complete. Both the Keeper and Player will use the player.glb for now.*
 
 **M1 — Pipeline spike.** `render/assets.ts` + meshopt decode wired; ONE animated character loads, plays an idle clip via `AnimationMixer` (`mixer.update(deltaMs/1000)` inside the existing loop — do not add a second RAF); character renders alongside (not replacing) the blocky figures; destroy() fully releases it (extend lifecycle test with a fake loader — same DI pattern: `deps.loadModel`). Budget report.
 *Checkpoint M1: check green, J sees the character in-game, exit/re-enter twice clean. Commit.*
