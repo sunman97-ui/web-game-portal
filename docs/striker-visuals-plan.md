@@ -1,0 +1,56 @@
+# Striker Visual Upgrade — Implementation Guide (Phase 8a)
+
+**Audience:** the implementing agent. Follow exactly; where this doc and your judgement conflict, this doc wins — if it seems wrong, STOP and flag to J.
+**Prerequisites reading:** `PLAN.md` (§2, §3, §4 branch workflow, Phase 8a), `docs/striker-plan.md` (M-note history + §4.3b sharp edges), `docs/adding-a-game.md` ("Games with engines" section). The conventions there (DI seam, disposal checklist, constants module, checkpoint protocol) all still bind.
+
+## 0. Hard constraints
+
+1. Never commit to `main`.
+2. Touch only `src/games/striker/`, `tests/striker/`, and `src/games/striker/assets/` (new). Allowed exceptions: `package.json`/`package-lock.json` if a loader dep is needed (see §2), and `docs/` files named at checkpoints.
+3. **Physics is frozen.** This phase changes the visual layer only. `physics.ts`, `logic/`, scene flow, and all gameplay behavior stay byte-identical unless a checkpoint explicitly approves otherwise. The keeper's collider keeps moving exactly as today; visuals attach to it, not vice versa.
+4. Contract-v1 untouched; no shell/platform changes; boundary ESLint rule unweakened.
+5. **Asset budget (PLAN.md §3): ≤ 5 MB total compressed** for the game's lazy chunk + assets. Verify at every checkpoint with `npm run build` and report the striker chunk + asset sizes.
+6. **destroy() extends, never shrinks.** New disposables this phase: `SkinnedMesh` geometry/material/skeleton textures, `AnimationMixer` (call `mixer.stopAllAction()` + `mixer.uncacheRoot(root)`), loaded GLTF textures, and the crowd `InstancedMesh`. Extend the DI-faked lifecycle test for each.
+7. J performs all asset downloads/exports (agents must not fetch binaries). When you need an asset, STOP and give J exact instructions (what, from where, export settings, target path).
+8. Every keeper/player animation change must respect the tilt/lead conventions and physics sync recorded in `docs/striker-plan.md` M3 done-note.
+
+## 1. Asset pipeline (fixed decisions)
+
+- **Format:** `.glb` only, placed under `src/games/striker/assets/` (import via Vite `?url`). Compress with **meshopt** (`gltfpack -i in.glb -o out.glb -cc`); loader uses `GLTFLoader` + `MeshoptDecoder` from three's examples (`three/examples/jsm/...` — already available via the `three` package; expect NO new npm deps; if one proves unavoidable, STOP and justify).
+- **Loader module:** new `render/assets.ts`, private to striker: `loadModel(url): Promise<{ scene, animations }>`, caches per-mount, registers all textures/geometries/materials/skeletons into the existing disposables system. This module is the future platform-extraction candidate (see `docs/phase-7-assessment.md`) — keep it free of Striker-specific logic.
+- **Characters:** Quaternius CC0 rigged humanoids (Ultimate Animated Character Pack) as the base. Sport clips (run-up, kick, keeper dive L/R, idle, celebrate): source from Mixamo if available (M0 audit decides), retargeted in Blender onto the Quaternius rig, exported as one GLB per character with named clips.
+- **Blender export recipe (give to J verbatim when needed):** File → Export → glTF 2.0 · format glTF Binary · include Animations + Skinning · +Y up · Apply Modifiers · compression off (gltfpack does it after).
+- **Licensing:** create `src/games/striker/assets/LICENSES.md` listing every asset: source URL, license (CC0 / Mixamo terms), date. Mixamo assets are free for embedded game use but MUST NOT be listed as CC0 and must not be redistributed standalone. This file is mandatory before any asset commit.
+
+## 2. Milestones — STOP at each checkpoint (protocol per striker-plan §5/§7)
+
+**M0 — Asset audit (no code).** Deliverable: `docs/asset-audit-8a.md` table — for each needed item (player model, keeper model, run/kick/dive/idle/celebrate clips, stadium props, pitch/sky textures): candidate source, license, format, est. size, gap. The ONLY real unknown is the goalkeeper dive clip; resolve it here (Mixamo search terms: "goalkeeper", "soccer", "dive", "save"; fallback options in priority order: retarget generic jump/fall clip · J authors one clip in Blender on the CC0 rig · keep procedural dive for keeper only). J executes the downloads per your instructions.
+*Checkpoint M0: audit doc reviewed; J confirms assets acquired into `assets/` + LICENSES.md drafted.*
+
+**M1 — Pipeline spike.** `render/assets.ts` + meshopt decode wired; ONE animated character loads, plays an idle clip via `AnimationMixer` (`mixer.update(deltaMs/1000)` inside the existing loop — do not add a second RAF); character renders alongside (not replacing) the blocky figures; destroy() fully releases it (extend lifecycle test with a fake loader — same DI pattern: `deps.loadModel`). Budget report.
+*Checkpoint M1: check green, J sees the character in-game, exit/re-enter twice clean. Commit.*
+
+**M2 — Player + keeper replaced.** Swap blocky figures for rigged characters, kit colours via material params as before. Clip wiring: player idle→run-up→kick synced to the shot state machine (kick contact frame = strike moment); keeper idle→dive-L/R/high/low mapped from the existing dive-zone selection, dive starts exactly when the current tween starts, collider motion unchanged (animation is cosmetic over the same tween path). Crossfade transitions (`AnimationAction.crossFadeTo`, ~0.15 s). Delete `render/models.ts` builders only for figures replaced (pitch/goal/ball builders remain until M3).
+*Checkpoint M2: J playtests all four outcomes + hands-lead dives both sides. Commit.*
+
+**M3 — Environment.** Stadium bowl + stands (CC0 props or simple custom geometry), goal net (cloth-look mesh, static or simple vertex ripple on goal), pitch texture (tiling, mipmapped), skybox/gradient, lighting pass (keep one directional shadow-caster; budget shadow map ≤ 2048²).
+*Checkpoint M3: J playtest + Lighthouse spot-check on catalogue (must be unaffected — assets are lazy). Commit.*
+
+**M4 — Crowd.** `render/crowd.ts`: `THREE.InstancedMesh`, ~2–4k low-poly seated figures, per-instance colour (`setColorAt`), idle sway via cheap vertex displacement or per-instance matrix bob updated at ≤ 15 Hz (not every frame), reaction spike on goal (amplitude ×3 for ~2 s), muted-palette so it reads as texture not noise. Dispose instanced geometry/material.
+*Checkpoint M4: J playtest incl. frame-rate sanity on a modest machine. Commit.*
+
+**M5 — Juice + gate.** Ball trail (short line/points trail, pooled), net ripple hook, subtle camera shake on goal (≤ 150 ms, respects `prefers-reduced-motion`), outcome UI polish. Final gate: `npm run check` green; all five portal games regression-played; exit/re-enter ×2; budget report ≤ 5 MB; `LICENSES.md` complete; diff scope per §0.2.
+*Checkpoint M5 = phase gate → PR → CI green → J merges (merge commit).*
+
+## 3. Known sharp edges (do not rediscover)
+
+- **SkinnedMesh disposal:** disposing the mesh does NOT free the skeleton's bone texture — call `skeleton.boneTexture?.dispose()`; the assets module must track this.
+- **Mixamo→Quaternius retarget:** bone-name mismatches are normal; retarget in Blender (e.g. Rokoko/Auto-Rig-Pro addon or manual constraint bake), NOT at runtime.
+- **AnimationMixer time units are seconds;** the game loop delta is ms. Divide once, in one place.
+- **Frustum culling on skinned meshes** can pop them out mid-dive: set `frustumCulled = false` on the two characters only (not the crowd).
+- **InstancedMesh raycasting/shadows:** crowd must set `castShadow = false` (budget) and needs no raycasting.
+- **`?url` asset imports** keep GLBs out of the JS bundle; confirm in the build report that assets are separate files under the striker chunk's directory.
+
+## 4. Definition of done (mirror at PR)
+
+All M-gates passed · gameplay behavior byte-identical (physics/logic diffs empty) · lifecycle + disposal tests green incl. new fakes · ≤ 5 MB · zero console errors · catalogue Lighthouse unaffected · LICENSES.md complete · docs/striker-plan.md gains a one-line pointer to this phase's outcome.

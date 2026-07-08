@@ -25,6 +25,7 @@
 - Before deleting, overwriting, or renaming any existing file, show the change and wait for confirmation.
 - Commit per logical unit. A phase is done only when `npm run check` (typecheck + lint + test) is green and the work is committed.
 - Do not generate `*.diff` files; J reviews changes via git.
+- *NEVER* Automatically run git (commit, push or checkout) or npm (run dev, build or install) commands without confirmation.
 
 ## Environment
 
