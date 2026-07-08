@@ -80,3 +80,15 @@ first click is never a mine).
 
 `src/platform/game-api.ts` is frozen as of `contract-v1` (git tag). Games
 target that contract; changing it requires explicit project-owner sign-off.
+
+## Games with engines (3D / WebGL / WASM)
+
+Contract-v1 supports engine-based games as-is — Striker (Three.js + rapier) shipped with zero shell or platform changes. If your game bundles an engine, follow these three conventions proven by the Striker spike (see docs/phase-7-assessment.md and docs/striker-plan.md for full history):
+
+1. **Dependency-injection seam.** Structure your factory as `createGame(ctx, deps)` where `deps = { createRenderer, createPhysics, ... }` defaults to the real implementations, and the default export calls it with no deps. Engine init (e.g. `RAPIER.init()`, `new WebGLRenderer()`) must live INSIDE the injected implementations, never in the factory body — this is what makes your lifecycle test possible in jsdom with fakes instead of WebGL/WASM.
+
+2. **Disposal checklist.** `destroy()` must, in order: stop the loop (cancels RAF); dispose the input binder and unsubscribe audio listeners; traverse the scene disposing every geometry, material (handle arrays), and texture; dispose the renderer then force GL context loss; free the physics world; remove all DOM children you appended. Your lifecycle test asserts each step via injected fakes — see tests/striker/ for the reference pattern.
+
+3. **Tuning constants module.** Every gameplay/physics/animation constant lives in a single `logic/constants.ts`, imported everywhere including tests. Balance changes touch one file.
+
+Known engine sharp edges (learned the hard way — see docs/striker-plan.md §4.3b): rapier emits no collision events unless a collider sets `ActiveEvents.COLLISION_EVENTS`; CCD does not reliably wake sensors, so make goal/trigger sensors thick and add positional fallbacks; rapier has no rolling resistance, so damp your bodies or they never settle; kinematic bodies move via `setNextKinematicTranslation` each step.
