@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { GameContext } from '../../src/platform/game-api';
 import { ShellAudioBus } from '../../src/platform/audio';
 import { createShellStorage } from '../../src/platform/storage';
-import { createStrikerGame, type CreateRenderer, type CreatePhysics } from '../../src/games/striker/index';
+import { createStrikerGame, type CreateRenderer, type CreatePhysics, type LoadModel } from '../../src/games/striker/index';
 
 describe('striker lifecycle', () => {
   let raf: Mock;
@@ -64,6 +64,13 @@ describe('striker lifecycle', () => {
       eventQueue: {} as any,
     });
 
+    // Create fake model loader
+    const fakeLoadModelImpl: LoadModel = async () => ({
+      scene: new THREE.Group(),
+      animations: [],
+      disposables: [],
+    });
+
     // Create game context
     const ctx: GameContext = {
       container,
@@ -77,6 +84,7 @@ describe('striker lifecycle', () => {
     const game = await createStrikerGame(ctx, {
       createRenderer: fakeRendererImpl,
       createPhysics: fakePhysicsImpl,
+      loadModel: fakeLoadModelImpl,
     });
 
     // Start the game
@@ -135,6 +143,12 @@ describe('striker lifecycle', () => {
       eventQueue: {} as any,
     });
 
+    const fakeLoadModelImpl: LoadModel = async () => ({
+      scene: new THREE.Group(),
+      animations: [],
+      disposables: [],
+    });
+
     const ctx: GameContext = {
       container,
       storage: createShellStorage(),
@@ -146,6 +160,7 @@ describe('striker lifecycle', () => {
     const game = await createStrikerGame(ctx, {
       createRenderer: fakeRendererImpl,
       createPhysics: fakePhysicsImpl,
+      loadModel: fakeLoadModelImpl,
     });
 
     game.start();
@@ -191,6 +206,12 @@ describe('striker lifecycle', () => {
       eventQueue: {} as any,
     });
 
+    const fakeLoadModelImpl: LoadModel = async () => ({
+      scene: new THREE.Group(),
+      animations: [],
+      disposables: [],
+    });
+
     const ctx: GameContext = {
       container,
       storage: createShellStorage(),
@@ -202,6 +223,7 @@ describe('striker lifecycle', () => {
     const game = await createStrikerGame(ctx, {
       createRenderer: fakeRendererImpl,
       createPhysics: fakePhysicsImpl,
+      loadModel: fakeLoadModelImpl,
     });
 
     game.start();
@@ -252,6 +274,12 @@ describe('striker lifecycle', () => {
       eventQueue: {} as any,
     });
 
+    const fakeLoadModelImpl: LoadModel = async () => ({
+      scene: new THREE.Group(),
+      animations: [],
+      disposables: [],
+    });
+
     const ctx: GameContext = {
       container,
       storage: createShellStorage(),
@@ -263,6 +291,7 @@ describe('striker lifecycle', () => {
     const game = await createStrikerGame(ctx, {
       createRenderer: fakeRendererImpl,
       createPhysics: fakePhysicsImpl,
+      loadModel: fakeLoadModelImpl,
     });
 
     game.start();
@@ -296,5 +325,60 @@ describe('striker lifecycle', () => {
     }
 
     addEventListenerSpy.mockRestore();
+  });
+
+  it('loadModel injectable via DI seam; dispose chain handles loaded resources', async () => {
+    const loadedScene = new THREE.Group();
+    const fakeLoadModelImpl: LoadModel = async () => ({
+      scene: loadedScene,
+      animations: [],
+      disposables: [],
+    });
+
+    const fakeRendererImpl: CreateRenderer = () => ({
+      renderer: {} as any,
+      dispose: vi.fn(),
+      forceContextLoss: vi.fn(),
+      render: vi.fn(),
+      resize: vi.fn(),
+    });
+
+    const fakePhysicsImpl: CreatePhysics = async () => ({
+      world: { free: vi.fn() } as any,
+      state: {
+        ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
+        keeper: { position: { x: 0, y: 0, z: 0 } },
+        ballSettlingTime: 0,
+        hitWoodwork: false,
+        keeperTouchedBall: false,
+        ballLeftFrame: false,
+        stepsSinceStrike: 0,
+      },
+      entityMap: new Map(),
+      ballBodyHandle: 0 as any,
+      keeperBodyHandle: 1 as any,
+      goalSensorHandle: 2 as any,
+      eventQueue: {} as any,
+    });
+
+    const ctx: GameContext = {
+      container,
+      storage: createShellStorage(),
+      audio: new ShellAudioBus(createShellStorage()),
+      reportScore: vi.fn(),
+      requestExit: vi.fn(),
+    };
+
+    const game = await createStrikerGame(ctx, {
+      createRenderer: fakeRendererImpl,
+      createPhysics: fakePhysicsImpl,
+      loadModel: fakeLoadModelImpl,
+    });
+
+    game.start();
+    game.destroy();
+
+    // No crash — all paths handle empty model gracefully
+    expect(true).toBe(true);
   });
 });

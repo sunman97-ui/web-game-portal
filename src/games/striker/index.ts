@@ -12,6 +12,8 @@ import { createPhysicsWorld, freePhysicsWorld, stepPhysics, resetShot, setBallSt
 import { createRenderer } from './render/renderer';
 import { createWorld, updateCameraAspect } from './render/world';
 import { createUI } from './ui';
+import { loadModel as loadModelReal, type LoadedModel } from './render/assets';
+import PLAYER_GLB from './assets/player.glb?url';
 import {
   createMenuScene,
   createTrainingScene,
@@ -38,6 +40,7 @@ import type { ShotOutcome } from './physics';
 
 export type CreateRenderer = typeof createRenderer;
 export type CreatePhysics = typeof createPhysicsWorld;
+export type LoadModel = typeof loadModelReal;
 
 export interface RendererInstance {
   renderer: THREE.WebGLRenderer;
@@ -52,6 +55,7 @@ export type PhysicsInstance = Awaited<ReturnType<typeof createPhysicsWorld>>;
 export interface GameDependencies {
   createRenderer?: CreateRenderer;
   createPhysics?: CreatePhysics;
+  loadModel?: LoadModel;
 }
 
 /**
@@ -83,6 +87,22 @@ export async function createStrikerGame(
 
   // === Create world ===
   const { scene, camera, ball, keeper, disposables } = createWorld(ctx.container.clientWidth, ctx.container.clientHeight);
+
+  // === Load animated character ===
+  const loadModelImpl = deps.loadModel || loadModelReal;
+  const loadedChar: LoadedModel = await loadModelImpl(PLAYER_GLB);
+  loadedChar.scene.position.set(-5, 0, -5);
+  scene.add(loadedChar.scene);
+
+  let mixer: THREE.AnimationMixer | null = null;
+  if (loadedChar.animations.length > 0) {
+    mixer = new THREE.AnimationMixer(loadedChar.scene);
+    const idleClip = loadedChar.animations.find(a => a.name === 'Idle');
+    if (idleClip) {
+      const action = mixer.clipAction(idleClip);
+      action.play();
+    }
+  }
 
   // === Create UI ===
   const ui = createUI(ctx.container);
@@ -370,6 +390,11 @@ export async function createStrikerGame(
     const ballPos = physicsState.ball.position;
     ball.position.set(ballPos.x, ballPos.y, ballPos.z);
 
+    // === Update animation mixer ===
+    if (mixer) {
+      mixer.update(deltaMs / 1000);
+    }
+
     // === Render ===
     renderFrame(scene, camera);
   });
@@ -480,6 +505,21 @@ export async function createStrikerGame(
       if (audioUnsubscribe) {
         audioUnsubscribe();
       }
+
+      // 2.5. Dispose loaded character
+      if (mixer) {
+        mixer.stopAllAction();
+        mixer.uncacheRoot(loadedChar.scene);
+      }
+      loadedChar.scene.traverse((obj) => {
+        if (obj instanceof THREE.SkinnedMesh) {
+          obj.skeleton.boneTexture?.dispose();
+        }
+      });
+      for (const d of loadedChar.disposables) {
+        d.dispose();
+      }
+      scene.remove(loadedChar.scene);
 
       // 3. Traverse Three scene and dispose geometry/material/texture
       scene.traverse((obj: THREE.Object3D) => {

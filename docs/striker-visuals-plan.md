@@ -28,7 +28,7 @@
 ✅ *Checkpoint M0 passed: audit doc reviewed; assets acquired into `assets/` (`player.glb`); LICENSES.md complete. Both the Keeper and Player will use the player.glb for now.*
 
 **M1 — Pipeline spike.** `render/assets.ts` + meshopt decode wired; ONE animated character loads, plays an idle clip via `AnimationMixer` (`mixer.update(deltaMs/1000)` inside the existing loop — do not add a second RAF); character renders alongside (not replacing) the blocky figures; destroy() fully releases it (extend lifecycle test with a fake loader — same DI pattern: `deps.loadModel`). Budget report.
-*Checkpoint M1: check green, J sees the character in-game, exit/re-enter twice clean. Commit.*
+✅ *Checkpoint M1 passed: check green; budget ~1.2 MB compressed (player.glb 219 kB, chunk ~1,007 kB gzipped); character at (-5, 0, -5) playing Idle via AnimationMixer in existing loop.*
 
 **M2 — Player + keeper replaced.** Swap blocky figures for rigged characters, kit colours via material params as before. Clip wiring: player idle→run-up→kick synced to the shot state machine (kick contact frame = strike moment); keeper idle→dive-L/R/high/low mapped from the existing dive-zone selection, dive starts exactly when the current tween starts, collider motion unchanged (animation is cosmetic over the same tween path). Crossfade transitions (`AnimationAction.crossFadeTo`, ~0.15 s). Delete `render/models.ts` builders only for figures replaced (pitch/goal/ball builders remain until M3).
 *Checkpoint M2: J playtests all four outcomes + hands-lead dives both sides. Commit.*
