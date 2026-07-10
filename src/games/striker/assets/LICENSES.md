@@ -6,9 +6,9 @@ This file lists every third-party asset used in the Striker game build, its sour
 
 | File(s) | Asset | Source | License | Notes |
 |---|---|---|---|---|
-| `player.glb` | Player character model with all animations | Model: [Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter) (CC0). Animations: Mixamo — Idle, Forward Jog Dribbling Soccer Ball, Kick (soccer), Celebrate, Goalkeeper Dive Left, Goalkeeper Dive Right (Mixamo EULA). | Combined: CC0 (mesh) + Mixamo EULA (animation data) | Meshopt-compressed. Same model used for keeper via runtime colour override. |
+| `player.glb` | Player character model with animation clips | Model: [Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter) (CC0). Clips: Idle (J-authored), RunUp/Celebrate/Jump/Roll (derived from Quaternius CC0 pack; Jump and Roll sourced/retargeted for future DiveL/DiveR use). | CC0 (model + J-authored Idle) + CC0 (Quaternius derived clips) | Meshopt-compressed. Same model used for keeper via runtime colour override. |
 
-Animations were retargeted onto the Quaternius base rig in Blender and merged into `player.glb` with named animation tracks. Raw FBX retarget sources are stored outside the repo (not committed).
+Animations were created or retargeted in Blender and merged into `player.glb` with named animation tracks. Raw FBX/Blender sources are stored outside the repo (not committed).
 
 ## Not yet acquired
 

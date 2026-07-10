@@ -66,3 +66,14 @@ export function getKeeperCorrectZoneWeight(difficulty: number): number {
 export const CAMERA_POSITION = { x: 0, y: 2.2, z: 4.5 };
 export const CAMERA_TARGET = { x: 0, y: 1.2, z: -11 };
 export const CAMERA_FOV = 55; // degrees
+
+// Player idle position (off the camera→keeper sightline)
+export const PLAYER_IDLE_POS = { x: 0.9, y: 0, z: 1.5 };
+
+// Player strike position — root-motion end point during RunUp (just behind/beside the ball)
+export const PLAYER_STRIKE_POS = { x: 0.25, y: 0, z: 0.3 };
+
+// Character scale — measured via the real GLTFLoader + MeshoptDecoder pipeline
+// (Box3 on the decoded scene, not the raw quantized accessor ints): height ≈ 3.29 m.
+// Scaled down to ~1.74 m.
+export const CHARACTER_SCALE = 0.53;

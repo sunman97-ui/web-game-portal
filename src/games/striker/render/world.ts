@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { CAMERA_FOV, CAMERA_POSITION, CAMERA_TARGET, PITCH_HALF_X, PITCH_HALF_Z } from '../logic/constants';
-import { buildBall, buildGoal, buildKeeper, buildPitch, buildPlayer } from './models';
+import { buildBall, buildGoal, buildPitch } from './models';
 
 /**
  * Track disposable resources so they can be cleaned up in destroy().
@@ -55,10 +55,12 @@ export function createWorld(width: number, height: number): {
   const goal = buildGoal();
   scene.add(goal);
 
-  const player = buildPlayer(0xff6b00); // orange kit
+  const player = new THREE.Object3D(); // placeholder — replaced by rigged char in index.ts
+  player.position.set(0, 0, 0);
   scene.add(player);
 
-  const keeper = buildKeeper(0x0066cc); // blue kit
+  const keeper = new THREE.Object3D(); // placeholder — replaced by rigged char in index.ts
+  keeper.position.set(0, 1, -11);
   scene.add(keeper);
 
   const ball = buildBall();
