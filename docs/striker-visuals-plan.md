@@ -36,6 +36,7 @@
 
 **M3 — Environment.** Stadium bowl + stands (CC0 props or simple custom geometry), goal net (cloth-look mesh, static or simple vertex ripple on goal), pitch texture (tiling, mipmapped), skybox/gradient, lighting pass (keep one directional shadow-caster; budget shadow map ≤ 2048²).
 *Checkpoint M3: J playtest + Lighthouse spot-check on catalogue (must be unaffected — assets are lazy). Commit.*
+✅ Checkpoint M3 passed 2026-07-11 after one revision pass (original build: main stand straddled the goal line at z=−11; pitch texture assumed goals at plane edges instead of mapping world coords). As-built: visual pitch plane enlarged to 80×60 (physics untouched — §4.3c visual-plane allowance), xToCanvas/zToCanvas mapping helpers unit-tested, stadium in render/stadium.ts with 2,368 world-space seat anchors (+Z faces pitch, identity scale — M4 consumes via setMatrixAt), gradient dome + matching fog horizon. M5 punch list started: net look refinement, fog distance tuning, stand detailing. 206 tests green; budget unchanged (~1 MB gzip + 123 kB glb).
 
 **M4 — Crowd.** `render/crowd.ts`: `THREE.InstancedMesh`, ~2–4k low-poly seated figures, per-instance colour (`setColorAt`), idle sway via cheap vertex displacement or per-instance matrix bob updated at ≤ 15 Hz (not every frame), reaction spike on goal (amplitude ×3 for ~2 s), muted-palette so it reads as texture not noise. Dispose instanced geometry/material.
 *Checkpoint M4: J playtest incl. frame-rate sanity on a modest machine. Commit.*

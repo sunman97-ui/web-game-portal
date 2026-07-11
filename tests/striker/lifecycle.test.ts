@@ -47,7 +47,14 @@ describe('striker lifecycle', () => {
     const fakeFree = vi.fn();
     const fakeStep = vi.fn();
     const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: { free: fakeFree, step: fakeStep } as any,
+      world: {
+        free: fakeFree,
+        step: fakeStep,
+        getRigidBody: vi.fn().mockReturnValue({
+          translation: () => ({ x: 0, y: 0, z: 0 }),
+          linvel: () => ({ x: 0, y: 0, z: 0 }),
+        }),
+      } as any,
       state: {
         ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
         keeper: { position: { x: 0, y: 0, z: 0 } },
@@ -116,6 +123,7 @@ describe('striker lifecycle', () => {
     // Spy on THREE.js disposal methods to verify they are actually called
     const geometryDisposeSpy = vi.spyOn(THREE.BufferGeometry.prototype, 'dispose');
     const materialDisposeSpy = vi.spyOn(THREE.Material.prototype, 'dispose');
+    const textureDisposeSpy = vi.spyOn(THREE.Texture.prototype, 'dispose');
 
     const fakeRendererImpl: CreateRenderer = () => ({
       renderer: {} as any,
@@ -126,7 +134,13 @@ describe('striker lifecycle', () => {
     });
 
     const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: { free: vi.fn() } as any,
+      world: {
+        free: vi.fn(),
+        getRigidBody: vi.fn().mockReturnValue({
+          translation: () => ({ x: 0, y: 0, z: 0 }),
+          linvel: () => ({ x: 0, y: 0, z: 0 }),
+        }),
+      } as any,
       state: {
         ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
         keeper: { position: { x: 0, y: 0, z: 0 } },
@@ -166,17 +180,21 @@ describe('striker lifecycle', () => {
     game.start();
     game.destroy();
 
-    // Verify that dispose() was called on geometries
-    expect(geometryDisposeSpy.mock.calls.length).toBeGreaterThan(0);
+    // Verify that dispose() was called on geometries (pitch, goal, ball, stadium, net, sky)
+    expect(geometryDisposeSpy.mock.calls.length).toBeGreaterThan(5);
 
     // Verify that dispose() was called on materials
-    expect(materialDisposeSpy.mock.calls.length).toBeGreaterThan(0);
+    expect(materialDisposeSpy.mock.calls.length).toBeGreaterThan(3);
+
+    // Verify CanvasTexture was disposed
+    expect(textureDisposeSpy.mock.calls.length).toBeGreaterThan(0);
 
     // Verify DOM is also cleaned up
     expect(container.children.length).toBe(0);
 
     geometryDisposeSpy.mockRestore();
     materialDisposeSpy.mockRestore();
+    textureDisposeSpy.mockRestore();
   });
 
   it('pause() stops the loop; resume() restarts it', async () => {
@@ -189,7 +207,13 @@ describe('striker lifecycle', () => {
     });
 
     const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: { free: vi.fn() } as any,
+      world: {
+        free: vi.fn(),
+        getRigidBody: vi.fn().mockReturnValue({
+          translation: () => ({ x: 0, y: 0, z: 0 }),
+          linvel: () => ({ x: 0, y: 0, z: 0 }),
+        }),
+      } as any,
       state: {
         ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
         keeper: { position: { x: 0, y: 0, z: 0 } },
@@ -257,7 +281,13 @@ describe('striker lifecycle', () => {
     });
 
     const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: { free: vi.fn() } as any,
+      world: {
+        free: vi.fn(),
+        getRigidBody: vi.fn().mockReturnValue({
+          translation: () => ({ x: 0, y: 0, z: 0 }),
+          linvel: () => ({ x: 0, y: 0, z: 0 }),
+        }),
+      } as any,
       state: {
         ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
         keeper: { position: { x: 0, y: 0, z: 0 } },
@@ -344,7 +374,13 @@ describe('striker lifecycle', () => {
     });
 
     const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: { free: vi.fn() } as any,
+      world: {
+        free: vi.fn(),
+        getRigidBody: vi.fn().mockReturnValue({
+          translation: () => ({ x: 0, y: 0, z: 0 }),
+          linvel: () => ({ x: 0, y: 0, z: 0 }),
+        }),
+      } as any,
       state: {
         ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
         keeper: { position: { x: 0, y: 0, z: 0 } },

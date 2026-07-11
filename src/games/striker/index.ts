@@ -86,7 +86,8 @@ export async function createStrikerGame(
   const { resize: resizeRenderer, render: renderFrame, dispose: disposeRenderer, forceContextLoss } = rendererInstance;
 
   // === Create world ===
-  const sceneWorld = createWorld(ctx.container.clientWidth, ctx.container.clientHeight);
+  const maxAnisotropy = rendererInstance.renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
+  const sceneWorld = createWorld(ctx.container.clientWidth, ctx.container.clientHeight, maxAnisotropy);
   const { scene, camera, ball } = sceneWorld;
   const worldDisposables = sceneWorld.disposables;
   const worldPlayer = sceneWorld.player;
