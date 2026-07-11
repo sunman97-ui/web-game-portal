@@ -52,6 +52,15 @@
 - **InstancedMesh raycasting/shadows:** crowd must set `castShadow = false` (budget) and needs no raycasting.
 - **`?url` asset imports** keep GLBs out of the JS bundle; confirm in the build report that assets are separate files under the striker chunk's directory.
 
+## 3b. Blender workflow facts (player2.blend — learned in session, do not rediscover)
+
+- Rig: Quaternius `CharacterArmature`, 32 bones, all-quaternion, scene at 30 fps. Model faces **−Y** in Blender (= +Z in game after glTF export). `Body` is the whole-figure root for posing (legs are its children); **legs are FK** (the FBX import dropped all IK constraints); **`Foot.L/R` and `PoleTarget.L/R` are parented to the root bone, NOT the legs** — foot bones must be keyed to follow leg ends or feet detach from the mesh.
+- **Blender 5.1 slot gotcha:** an NLA strip whose `action_slot` is unbound exports as NOTHING (silent). After any Push Down, verify every strip has a slot (scriptable; this bit us twice).
+- The glTF exporter in 'Actions' mode exports **every action datablock in the file**, regardless of NLA membership or shields — unwanted actions must be *deleted* (not just un-shielded) before export, or they ship in the GLB.
+- Clip inventory contract: `Idle, RunUp, Celebrate, DiveL, DiveR` (+ pending `Kick`); `Jump`/`Roll` are unused riders until the final-export purge. Donor objects `CharacterArmature.001`/`Body1` still in file (hidden), deleted at final cleanup.
+- Export recipe (proven): select armature+Body → `export_scene.gltf` GLB, selected-only, `export_apply`, skins, animations mode ACTIONS, +Y up → gltfpack `-cc -kn` (`-kn` mandatory: material names drive the kit recolour).
+- DiveL/DiveR: 5 keys at frames 0/1, 6, 11, 16 (extension), 24 (hold); J's ready stance keyed at frame 0 AND 1; mirrored via `pose.copy`/`paste(flipped=True)` per keyframe.
+
 ## 4. Definition of done (mirror at PR)
 
 All M-gates passed · gameplay behavior byte-identical (physics/logic diffs empty) · lifecycle + disposal tests green incl. new fakes · ≤ 5 MB · zero console errors · catalogue Lighthouse unaffected · LICENSES.md complete · docs/striker-plan.md gains a one-line pointer to this phase's outcome.
