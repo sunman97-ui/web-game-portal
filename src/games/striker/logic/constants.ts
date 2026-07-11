@@ -38,6 +38,10 @@ export const KEEPER_REACH = 2.0; // horizontal distance from goal centre (left/r
 export const KEEPER_DIVE_Y_LOW = 0.5; // absolute height above pitch for low dives
 export const KEEPER_DIVE_Y_HIGH = 1.9; // absolute height above pitch for high dives
 
+// DiveL/DiveR clips are authored at 30fps with the extension pose at frame 16 (~0.53s);
+// scale playback so that pose lands exactly when the collider tween (KEEPER_DIVE_TIME_MS) completes.
+export const DIVE_CLIP_TIMESCALE = 1.19; // ≈ 0.53 / (KEEPER_DIVE_TIME_MS / 1000)
+
 // Ball settling (at rest detection)
 export const SETTLE_SPEED = 0.05; // m/s threshold
 export const SETTLE_STEPS = 30; // consecutive steps below threshold

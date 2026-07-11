@@ -32,8 +32,8 @@ import {
   type GameScene,
 } from './scenes';
 import { confirmAim, moveAim, tickPowerMeter, confirmPower, computeShotVelocity } from './logic/shot';
-import { selectDiveZone, getKeeperTargetPosition, getShotZone, recordShot } from './logic/keeper';
-import { getDifficulty, KEEPER_DIVE_TIME_MS, BALL_RADIUS, PLAYER_IDLE_POS, PLAYER_STRIKE_POS, CHARACTER_SCALE } from './logic/constants';
+import { selectDiveZone, getKeeperTargetPosition, getShotZone, recordShot, type KeeperZone } from './logic/keeper';
+import { getDifficulty, KEEPER_DIVE_TIME_MS, DIVE_CLIP_TIMESCALE, BALL_RADIUS, PLAYER_IDLE_POS, PLAYER_STRIKE_POS, CHARACTER_SCALE } from './logic/constants';
 import { recordGoal, recordStop, isMatchFinished, nextRound } from './logic/match';
 import { deserializeCareer, serializeCareer, tickCareer } from './logic/career';
 import type { ShotOutcome } from './physics';
@@ -158,12 +158,32 @@ export async function createStrikerGame(
   // TODO(M2b): Kick clip pending from J — when available, use it instead of freezing RunUp on final frame
   // For now, RunUp is frozen via clampWhenFinished during the strike-to-outcome window.
 
-  // Keeper animations: just keep idle looping; procedural dive tween handles motion
-  if (keeperModel.animations.length > 0) {
-    const keeperIdleClip = keeperModel.animations.find(a => a.name === 'Idle') ?? keeperModel.animations[0];
-    const keeperIdleAction = keeperMixer.clipAction(keeperIdleClip);
+  // Keeper animations: Idle loops at rest; DiveL/DiveR crossfade in when the dive tween starts.
+  let keeperCurrentAction: THREE.AnimationAction | null = null;
+  let keeperIdleAction: THREE.AnimationAction | null = null;
+  let keeperDiveLAction: THREE.AnimationAction | null = null;
+  let keeperDiveRAction: THREE.AnimationAction | null = null;
+  let keeperCentreDiveToggle = false;
+
+  const keeperIdleClip = keeperModel.animations.find(a => a.name === 'Idle') ?? keeperModel.animations[0];
+  const keeperDiveLClip = keeperModel.animations.find(a => a.name === 'DiveL');
+  const keeperDiveRClip = keeperModel.animations.find(a => a.name === 'DiveR');
+
+  if (keeperIdleClip) {
+    keeperIdleAction = keeperMixer.clipAction(keeperIdleClip);
     keeperIdleAction.loop = THREE.LoopRepeat;
     keeperIdleAction.play();
+    keeperCurrentAction = keeperIdleAction;
+  }
+  if (keeperDiveLClip) {
+    keeperDiveLAction = keeperMixer.clipAction(keeperDiveLClip);
+    keeperDiveLAction.loop = THREE.LoopOnce;
+    keeperDiveLAction.timeScale = DIVE_CLIP_TIMESCALE;
+  }
+  if (keeperDiveRClip) {
+    keeperDiveRAction = keeperMixer.clipAction(keeperDiveRClip);
+    keeperDiveRAction.loop = THREE.LoopOnce;
+    keeperDiveRAction.timeScale = DIVE_CLIP_TIMESCALE;
   }
 
   // === Create UI ===
@@ -198,6 +218,7 @@ export async function createStrikerGame(
     vz: number;
     keeperTargetX: number;
     keeperTargetY: number;
+    diveZone: KeeperZone;
   }
   let pendingLaunch: PendingLaunch | null = null;
 
@@ -250,6 +271,15 @@ export async function createStrikerGame(
     keeper.position.set(0, 1, -11);
     keeper.rotation.set(0, 0, 0);
     setKeeperPosition(world, keeperBodyHandle, 0, 1, -11);
+
+    // Reset keeper animation back to Idle (in case mid-dive)
+    if (keeperCurrentAction && keeperIdleAction && keeperCurrentAction !== keeperIdleAction) {
+      keeperIdleAction.reset();
+      keeperIdleAction.setEffectiveWeight(1);
+      keeperIdleAction.play();
+      keeperCurrentAction.crossFadeTo(keeperIdleAction, 0.15, false);
+      keeperCurrentAction = keeperIdleAction;
+    }
 
     // Select keeper dive zone
     if (currentScene.type === 'training') {
@@ -326,7 +356,12 @@ export async function createStrikerGame(
     // === Defer ball launch + keeper dive until the run-up root motion completes ===
     // (approved gameplay-timing exception to the physics-frozen rule — see M2 addendum)
     const keeperTarget = getKeeperTargetPosition(shotFlow.keeperState.diveZone!);
-    pendingLaunch = { vx, vy, vz, keeperTargetX: keeperTarget.x, keeperTargetY: keeperTarget.y };
+    pendingLaunch = {
+      vx, vy, vz,
+      keeperTargetX: keeperTarget.x,
+      keeperTargetY: keeperTarget.y,
+      diveZone: shotFlow.keeperState.diveZone!,
+    };
   }
 
   // === Helper: Transition to menu ===
@@ -352,6 +387,14 @@ export async function createStrikerGame(
     keeper.position.set(0, 1, -11);
     keeper.rotation.set(0, 0, 0);
     setKeeperPosition(world, keeperBodyHandle, 0, 1, -11);
+
+    if (keeperCurrentAction && keeperIdleAction && keeperCurrentAction !== keeperIdleAction) {
+      keeperIdleAction.reset();
+      keeperIdleAction.setEffectiveWeight(1);
+      keeperIdleAction.play();
+      keeperCurrentAction.crossFadeTo(keeperIdleAction, 0.15, false);
+      keeperCurrentAction = keeperIdleAction;
+    }
 
     currentScene = createMenuScene();
     showMenuUI();
@@ -439,19 +482,8 @@ export async function createStrikerGame(
 
       keeper.position.set(x, y, z);
 
-      // Body tilt for left/right zones (visual-only; collider only tracks x/y position)
-      // IMPORTANT: Camera looks down −z, so POSITIVE rotation.z tips the head toward −x (left).
-      // Left dives: +progress * 1.2; right dives: −progress * 1.2. This makes hands lead the dive.
-      // (Do not "fix" the sign convention — it was deliberately set this way in M3.)
-      if (diveZone) {
-        if (diveZone.includes('left')) {
-          keeper.rotation.z = progress * 1.2; // positive = tilt toward −x (left side)
-        } else if (diveZone.includes('right')) {
-          keeper.rotation.z = -progress * 1.2; // negative = tilt toward +x (right side)
-        } else {
-          keeper.rotation.z = 0;
-        }
-      }
+      // Body attitude during the dive now comes from the DiveL/DiveR clip itself (M2c);
+      // the procedural rotation.z tilt is retired — see docs/striker-visuals-plan.md M2c addendum.
 
       setKeeperPosition(world, keeperBodyHandle, x, y, z);
 
@@ -567,6 +599,24 @@ export async function createStrikerGame(
         keeperDive.startTime = 0;
         keeperDive.startPos = { x: 0, y: 1, z: -11 };
         keeperDive.targetPos = { x: pendingLaunch.keeperTargetX, y: pendingLaunch.keeperTargetY, z: -11 };
+
+        // === Crossfade keeper Idle → DiveL/DiveR, chosen from the dive zone ===
+        // Centre zones have no dedicated clip yet; alternate L/R (see M2c addendum).
+        const isLeftZone = pendingLaunch.diveZone.includes('left');
+        const isRightZone = pendingLaunch.diveZone.includes('right');
+        let diveAction = isLeftZone ? keeperDiveLAction : isRightZone ? keeperDiveRAction : null;
+        if (!diveAction && !isLeftZone && !isRightZone) {
+          diveAction = keeperCentreDiveToggle ? keeperDiveRAction : keeperDiveLAction;
+          keeperCentreDiveToggle = !keeperCentreDiveToggle;
+        }
+        if (diveAction && keeperCurrentAction) {
+          diveAction.reset();
+          diveAction.clampWhenFinished = true;
+          diveAction.setEffectiveWeight(1);
+          diveAction.play();
+          keeperCurrentAction.crossFadeTo(diveAction, 0.1, false);
+          keeperCurrentAction = diveAction;
+        }
 
         pendingLaunch = null;
         ballLaunched = true;

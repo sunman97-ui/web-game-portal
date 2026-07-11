@@ -6,7 +6,7 @@ This file lists every third-party asset used in the Striker game build, its sour
 
 | File(s) | Asset | Source | License | Notes |
 |---|---|---|---|---|
-| `player.glb` | Player character model with animation clips | Model: [Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter) (CC0). Clips: Idle (J-authored), RunUp/Celebrate/Jump/Roll (derived from Quaternius CC0 pack; Jump and Roll sourced/retargeted for future DiveL/DiveR use). | CC0 (model + J-authored Idle) + CC0 (Quaternius derived clips) | Meshopt-compressed. Same model used for keeper via runtime colour override. |
+| `player.glb` | Player character model with animation clips | Model: [Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter) (CC0). Clips: Idle, DiveL, DiveR (original work — J-authored/tuned, DiveL/DiveR blocking drafted programmatically in-project), RunUp/Celebrate/Jump/Roll (derived from Quaternius CC0 pack; Jump and Roll are unused references, purged at final export). | CC0 (model + Quaternius-derived clips) + original work (Idle, DiveL, DiveR) | Meshopt-compressed. Same model used for keeper via runtime colour override. |
 
 Animations were created or retargeted in Blender and merged into `player.glb` with named animation tracks. Raw FBX/Blender sources are stored outside the repo (not committed).
 
