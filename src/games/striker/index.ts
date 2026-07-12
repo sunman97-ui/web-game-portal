@@ -11,6 +11,7 @@ import { createLoop } from '../../platform/helpers/loop';
 import { createPhysicsWorld, freePhysicsWorld, stepPhysics, resetShot, setBallState, setKeeperPosition } from './physics';
 import { createRenderer } from './render/renderer';
 import { createWorld, updateCameraAspect } from './render/world';
+import { createCrowd, type Crowd } from './render/crowd';
 import { createUI } from './ui';
 import { loadModel as loadModelReal, type LoadedModel } from './render/assets';
 import PLAYER_GLB from './assets/player.glb?url';
@@ -139,6 +140,7 @@ export async function createStrikerGame(
     let world3d: ReturnType<typeof createWorld> | undefined;
     let player: LoadedModel | undefined;
     let goalkeeper: LoadedModel | undefined;
+    let crowd: Crowd | undefined;
 
     try {
       // === Create renderer ===
@@ -147,6 +149,13 @@ export async function createStrikerGame(
       // === Create world ===
       const maxAnisotropy = renderer.renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
       world3d = createWorld(ctx.container.clientWidth, ctx.container.clientHeight, maxAnisotropy);
+
+      // === Crowd (M4): consumes the seat anchors createWorld()/buildStadium() already computed.
+      // Registered into world3d.disposables immediately so a later acquisition failure (e.g. a
+      // failed model load below) releases it via the existing disposables drain in the catch.
+      crowd = createCrowd(world3d.seatAnchors);
+      world3d.scene.add(crowd.mesh);
+      world3d.disposables.push(...crowd.disposables);
 
       // === Load two rigged characters (both use player.glb; differentiated by kit colour) ===
       player = await loadModelImpl(PLAYER_GLB);
@@ -158,7 +167,7 @@ export async function createStrikerGame(
       assertClipInventory(player, 'player');
       assertClipInventory(goalkeeper, 'keeper');
 
-      return { renderer, world3d, player, goalkeeper };
+      return { renderer, world3d, player, goalkeeper, crowd };
     } catch (error) {
       // Release in reverse acquisition order, then rethrow unchanged so the shell's error panel
       // still fires. No mixers exist at this point — pass null explicitly rather than assume it.
@@ -184,6 +193,7 @@ export async function createStrikerGame(
   const sceneWorld = acquired.world3d;
   const playerModel: LoadedModel = acquired.player;
   const keeperModel: LoadedModel = acquired.goalkeeper;
+  const crowd = acquired.crowd;
 
   const { resize: resizeRenderer, render: renderFrame, dispose: disposeRenderer, forceContextLoss } = rendererInstance;
   const { scene, camera, ball } = sceneWorld;
@@ -415,6 +425,7 @@ export async function createStrikerGame(
       playerCelebrateAction.play();
       playerCurrentAction.crossFadeTo(playerCelebrateAction, 0.15, false);
       playerCurrentAction = playerCelebrateAction;
+      crowd.triggerGoalReaction();
     }
 
     ui.showOutcome(outcome);
@@ -666,6 +677,7 @@ export async function createStrikerGame(
     // === Update animation mixers (player + keeper, independent skeletons) ===
     playerMixer.update(deltaMs / 1000);
     keeperMixer.update(deltaMs / 1000);
+    crowd.update(deltaMs / 1000);
 
     // === Root motion: RunKick lerps the player from idle to strike position ===
     // (approved gameplay-timing exception to the physics-frozen rule — M2 addendum, M2b revision)

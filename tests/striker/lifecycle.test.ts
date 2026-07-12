@@ -326,6 +326,28 @@ describe('striker lifecycle', () => {
     expect(uncachedRoots).not.toContain(keeperModel.scene);
   });
 
+  it('destroy() disposes the crowd InstancedMesh (frees instanceMatrix/instanceColor buffers)', async () => {
+    // The crowd is the only InstancedMesh the game creates, so this spy is a precise marker that
+    // the M4 registration path (world3d.disposables) actually ran — geometry/material dispose
+    // counts alone wouldn't distinguish crowd disposal from every other mesh in the scene.
+    const instancedMeshDisposeSpy = vi.spyOn(THREE.InstancedMesh.prototype, 'dispose');
+
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+    const loader = createFakeLoader();
+
+    const game = await createStrikerGame(makeContext(), {
+      createRenderer: renderer.createRenderer,
+      createPhysics: physics.createPhysics,
+      loadModel: loader.loadModel,
+    });
+
+    game.start();
+    game.destroy();
+
+    expect(instancedMeshDisposeSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('factory rejects and releases renderer, world, and physics when a model fails to load', async () => {
     const geometryDisposeSpy = vi.spyOn(THREE.BufferGeometry.prototype, 'dispose');
     const textureDisposeSpy = vi.spyOn(THREE.Texture.prototype, 'dispose');

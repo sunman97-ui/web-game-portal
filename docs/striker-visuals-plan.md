@@ -42,6 +42,7 @@
 
 **M4 — Crowd.** `render/crowd.ts`: `THREE.InstancedMesh`, ~2–4k low-poly seated figures, per-instance colour (`setColorAt`), idle sway via cheap vertex displacement or per-instance matrix bob updated at ≤ 15 Hz (not every frame), reaction spike on goal (amplitude ×3 for ~2 s), muted-palette so it reads as texture not noise. Dispose instanced geometry/material.
 *Checkpoint M4: J playtest incl. frame-rate sanity on a modest machine. Commit.*
+✅ *Checkpoint M4 passed 2026-07-12.* `render/crowd.ts`: 2,368 figures from the M3 seat anchors as one InstancedMesh (merged 32-tri torso+head, origin at tread, faces +Z per the anchor contract), 8-colour muted palette via `setColorAt`. Sway is a vertex-shader patch (`onBeforeCompile`, `gl_InstanceID` phase, `uTime` from the existing loop — no per-frame matrix writes); goal reaction spikes amplitude ×5 for 2 s with quadratic decay (peak raised 3→5 at playtest), wired only in the goal-outcome branch. Culling via explicit `computeBoundingSphere()` (instance-aware in three r185 — chosen over `frustumCulled = false`, rationale in code). Crowd disposables (geometry, material, `mesh.dispose()` for instance buffers) registered into the acquisition-covered world registry. Budget +0.76 kB gzip; 216 tests green; playtest passed incl. frame-rate sanity.
 
 **M5 — Juice + gate.** Ball trail (short line/points trail, pooled), net ripple hook, subtle camera shake on goal (≤ 150 ms, respects `prefers-reduced-motion`), outcome UI polish. Final gate: `npm run check` green; all five portal games regression-played; exit/re-enter ×2; budget report ≤ 5 MB; `LICENSES.md` complete; diff scope per §0.2.
 *Checkpoint M5 = phase gate → PR → CI green → J merges (merge commit).*
@@ -69,6 +70,8 @@
 - **Clip inventory is asserted at load** (`assertClipInventory` in `index.ts`, run inside the factory's acquisition try/catch). A GLB missing `Idle`/`RunKick`/`Celebrate`/`DiveL`/`DiveR` throws by name instead of soft-locking: a missing `RunKick` leaves the deferred launch unreachable, so the shot never resolves.
 - **Blender 5.x:** `Action.fcurves` is gone — access via layers → strips → channelbags.
 - **Mixamo retargets** put root travel on the armature object location (Y here), not a bone — flatten that channel's keys to first-frame value, keep X/Z sway/bob.
+- **InstancedMesh frustum culling:** the base geometry's bounds would cull the whole crowd when the origin leaves view — call `computeBoundingSphere()` explicitly after `setMatrixAt` (instance-aware in this three version), or set `frustumCulled = false`.
+- **`mergeGeometries` silently returns `null`** when inputs mix indexed and non-indexed geometry (e.g. BoxGeometry + IcosahedronGeometry) — `.toNonIndexed()` the indexed ones first, and guard the null.
 - **The factory owns what it built before it returns.** The shell only calls `destroy()` on an instance it actually received (`stage.ts`), so anything acquired before the factory resolves (renderer, scene world, rapier world) must be released by the factory's own catch — otherwise a failed GLB load strands a WebGL context and a rapier world per mount attempt.
 
 ## 3b. Blender workflow facts (player2.blend — learned in session, do not rediscover)
