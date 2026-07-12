@@ -11,7 +11,7 @@ import type { DisposableResource, LoadedModel } from '../../src/games/striker/re
  * The clip inventory contract (docs/striker-visuals-plan.md §3b). The factory asserts this at
  * load time, so every fake loader must satisfy it or the mount rejects.
  */
-const CLIP_INVENTORY = ['Idle', 'RunUp', 'Celebrate', 'DiveL', 'DiveR'];
+const CLIP_INVENTORY = ['Idle', 'RunKick', 'Celebrate', 'DiveL', 'DiveR'];
 
 function makeClips(names: string[] = CLIP_INVENTORY): THREE.AnimationClip[] {
   // Zero-track clips: enough for clipAction()/crossFadeTo()/mixer.update() to run.
@@ -364,7 +364,7 @@ describe('striker lifecycle', () => {
 
     const renderer = createFakeRenderer();
     const physics = createFakePhysics();
-    // A GLB re-export that drops (or renames) RunUp: without this assertion the deferred launch
+    // A GLB re-export that drops (or renames) RunKick: without this assertion the deferred launch
     // is unreachable and every shot soft-locks silently.
     const loader = createFakeLoader(['Idle', 'Celebrate', 'DiveL', 'DiveR']);
 
@@ -374,7 +374,7 @@ describe('striker lifecycle', () => {
         createPhysics: physics.createPhysics,
         loadModel: loader.loadModel,
       })
-    ).rejects.toThrow(/RunUp/);
+    ).rejects.toThrow(/RunKick/);
 
     // Same cleanup path as a load failure: models, world, renderer, physics.
     expect(loader.models.length).toBeGreaterThan(0);

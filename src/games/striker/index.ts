@@ -61,14 +61,13 @@ export interface GameDependencies {
 /**
  * Clip inventory contract (docs/striker-visuals-plan.md §3b). Every character GLB must
  * carry all of these; a missing one is a failed export, not a runtime fallback case.
- * TODO(M2b): add 'Kick' to this inventory once the clip lands.
  */
-const REQUIRED_CLIPS = ['Idle', 'RunUp', 'Celebrate', 'DiveL', 'DiveR'] as const;
+const REQUIRED_CLIPS = ['Idle', 'RunKick', 'Celebrate', 'DiveL', 'DiveR'] as const;
 
 /**
  * Throw if a loaded model is missing any clip the game wires up.
- * A missing RunUp in particular leaves the deferred launch unreachable (it is gated on
- * playerRunUpAction), which soft-locks every shot with no outcome and no error — fail here.
+ * A missing RunKick in particular leaves the deferred launch unreachable (it is gated on
+ * playerRunKickAction), which soft-locks every shot with no outcome and no error — fail here.
  */
 function assertClipInventory(model: LoadedModel, role: string): void {
   const present = new Set(model.animations.map((clip) => clip.name));
@@ -224,16 +223,17 @@ export async function createStrikerGame(
   // Track current player animation actions for crossfading
   let playerCurrentAction: THREE.AnimationAction | null = null;
   let playerIdleAction: THREE.AnimationAction | null = null;
-  let playerRunUpAction: THREE.AnimationAction | null = null;
+  let playerRunKickAction: THREE.AnimationAction | null = null;
   let playerCelebrateAction: THREE.AnimationAction | null = null;
 
   // Initialize animation actions (build them all upfront for crossfading)
   const idleClip = playerModel.animations.find(a => a.name === 'Idle');
-  const runUpClip = playerModel.animations.find(a => a.name === 'RunUp');
+  const runKickClip = playerModel.animations.find(a => a.name === 'RunKick');
   const celebrateClip = playerModel.animations.find(a => a.name === 'Celebrate');
 
-  // Root-motion + deferred-launch timing derives from the actual clip duration, not a hand-tuned constant.
-  const RUNUP_DURATION_MS = runUpClip ? runUpClip.duration * 1000 : 0;
+  // Boot-to-ball contact frame in RunKick.glb: frame 14 of 40 @ 30 fps (Blender provenance:
+  // one-stride Mixamo retarget, flattened root; see docs/striker-visuals-plan.md §3b).
+  const RUNKICK_CONTACT_SEC = 14 / 30;
 
   if (idleClip) {
     playerIdleAction = playerMixer.clipAction(idleClip);
@@ -241,17 +241,14 @@ export async function createStrikerGame(
     playerIdleAction.play();
     playerCurrentAction = playerIdleAction;
   }
-  if (runUpClip) {
-    playerRunUpAction = playerMixer.clipAction(runUpClip);
-    playerRunUpAction.loop = THREE.LoopOnce;
+  if (runKickClip) {
+    playerRunKickAction = playerMixer.clipAction(runKickClip);
+    playerRunKickAction.loop = THREE.LoopOnce;
   }
   if (celebrateClip) {
     playerCelebrateAction = playerMixer.clipAction(celebrateClip);
     playerCelebrateAction.loop = THREE.LoopOnce;
   }
-
-  // TODO(M2b): Kick clip pending from J — when available, use it instead of freezing RunUp on final frame
-  // For now, RunUp is frozen via clampWhenFinished during the strike-to-outcome window.
 
   // Keeper animations: Idle loops at rest; DiveL/DiveR crossfade in when the dive tween starts.
   let keeperCurrentAction: THREE.AnimationAction | null = null;
@@ -306,7 +303,7 @@ export async function createStrikerGame(
 
   // === Deferred launch state (M2b root motion) ===
   // strikeTheBall() computes the shot but does not fire it; the ball/keeper-dive launch
-  // is deferred until the RunUp root-motion lerp reaches the strike position.
+  // is deferred until RunKick reaches boot contact (RUNKICK_CONTACT_SEC).
   interface PendingLaunch {
     vx: number;
     vy: number;
@@ -410,7 +407,7 @@ export async function createStrikerGame(
       ui.updateMatchHUD(currentScene.matchState.round, currentScene.matchState.playerGoals, currentScene.matchState.stops);
     }
 
-    // === Crossfade player animation: RunUp → Celebrate (if goal) ===
+    // === Crossfade player animation: RunKick → Celebrate (if goal) ===
     if (outcome === 'goal' && playerCurrentAction && playerCelebrateAction) {
       playerCelebrateAction.reset();
       playerCelebrateAction.clampWhenFinished = true; // Play once and hold
@@ -438,17 +435,17 @@ export async function createStrikerGame(
     const zone = getShotZone(effectiveAimX, aimHeight);
     shotFlow.keeperState = recordShot(shotFlow.keeperState, zone);
 
-    // === Crossfade player animation: Idle → RunUp ===
-    if (playerCurrentAction && playerRunUpAction) {
-      playerRunUpAction.reset();
-      playerRunUpAction.clampWhenFinished = true; // Freeze on final frame during ball flight
-      playerRunUpAction.setEffectiveWeight(1);
-      playerRunUpAction.play();
-      playerCurrentAction.crossFadeTo(playerRunUpAction, 0.15, false);
-      playerCurrentAction = playerRunUpAction;
+    // === Crossfade player animation: Idle → RunKick ===
+    if (playerCurrentAction && playerRunKickAction) {
+      playerRunKickAction.reset();
+      playerRunKickAction.clampWhenFinished = true; // Freeze on final frame (follow-through) after the clip plays out
+      playerRunKickAction.setEffectiveWeight(1);
+      playerRunKickAction.play();
+      playerCurrentAction.crossFadeTo(playerRunKickAction, 0.15, false);
+      playerCurrentAction = playerRunKickAction;
     }
 
-    // === Defer ball launch + keeper dive until the run-up root motion completes ===
+    // === Defer ball launch + keeper dive until boot contact (RUNKICK_CONTACT_SEC) ===
     // (approved gameplay-timing exception to the physics-frozen rule — see M2 addendum)
     const keeperTarget = getKeeperTargetPosition(shotFlow.keeperState.diveZone!);
     pendingLaunch = {
@@ -465,7 +462,7 @@ export async function createStrikerGame(
     ui.hideMatchHUD();
     ui.hideResultsScreen();
 
-    // Reset player animation + root-motion position back to Idle (in case mid-RunUp/Celebrate)
+    // Reset player animation + root-motion position back to Idle (in case mid-RunKick/Celebrate)
     pendingLaunch = null;
     ballLaunched = false;
     if (playerCurrentAction && playerIdleAction && playerCurrentAction !== playerIdleAction) {
@@ -670,12 +667,13 @@ export async function createStrikerGame(
     playerMixer.update(deltaMs / 1000);
     keeperMixer.update(deltaMs / 1000);
 
-    // === Root motion: RunUp lerps the player from idle to strike position ===
-    // (approved gameplay-timing exception to the physics-frozen rule — M2 addendum)
-    if (pendingLaunch && playerRunUpAction) {
-      const progress = RUNUP_DURATION_MS > 0
-        ? Math.min((playerRunUpAction.time * 1000) / RUNUP_DURATION_MS, 1)
-        : 1;
+    // === Root motion: RunKick lerps the player from idle to strike position ===
+    // (approved gameplay-timing exception to the physics-frozen rule — M2 addendum, M2b revision)
+    // Trigger is boot contact (RUNKICK_CONTACT_SEC), not clip end: progress — and the launch it
+    // gates — reaches 1 at frame 14/30, then the clip keeps playing to frame 40 (follow-through)
+    // with the position lerp already clamped at PLAYER_STRIKE_POS.
+    if (pendingLaunch && playerRunKickAction) {
+      const progress = Math.min(playerRunKickAction.time / RUNKICK_CONTACT_SEC, 1);
       const eased = progress * progress; // ease-in
 
       playerModel.scene.position.set(
@@ -684,7 +682,7 @@ export async function createStrikerGame(
         PLAYER_IDLE_POS.z + (PLAYER_STRIKE_POS.z - PLAYER_IDLE_POS.z) * eased
       );
 
-      // Run-up complete: fire the deferred ball launch + keeper dive together.
+      // Boot contact reached: fire the deferred ball launch + keeper dive together.
       // The shot timeout counter starts here, at actual launch, not at power-lock.
       if (progress >= 1) {
         setBallState(world, ballBodyHandle, 0, BALL_RADIUS, 0, pendingLaunch.vx, pendingLaunch.vy, pendingLaunch.vz);
