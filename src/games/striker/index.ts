@@ -59,6 +59,54 @@ export interface GameDependencies {
 }
 
 /**
+ * Clip inventory contract (docs/striker-visuals-plan.md §3b). Every character GLB must
+ * carry all of these; a missing one is a failed export, not a runtime fallback case.
+ * TODO(M2b): add 'Kick' to this inventory once the clip lands.
+ */
+const REQUIRED_CLIPS = ['Idle', 'RunUp', 'Celebrate', 'DiveL', 'DiveR'] as const;
+
+/**
+ * Throw if a loaded model is missing any clip the game wires up.
+ * A missing RunUp in particular leaves the deferred launch unreachable (it is gated on
+ * playerRunUpAction), which soft-locks every shot with no outcome and no error — fail here.
+ */
+function assertClipInventory(model: LoadedModel, role: string): void {
+  const present = new Set(model.animations.map((clip) => clip.name));
+  const missing = REQUIRED_CLIPS.filter((name) => !present.has(name));
+  if (missing.length > 0) {
+    throw new Error(
+      `striker: ${role} model is missing required animation clip(s): ${missing.join(', ')}. ` +
+        `Found: ${present.size > 0 ? [...present].join(', ') : '(none)'}.`
+    );
+  }
+}
+
+/**
+ * Release everything a loaded model owns: mixer bindings, skeleton bone textures, the
+ * loader-registered disposables, and its place in the scene graph.
+ *
+ * `mixer` is null when a model is released before its mixer exists (factory acquisition
+ * failure). uncacheRoot MUST be given the mixer's own root: the keeper's mixer is rooted on
+ * its container group, not on the GLB scene, and uncacheRoot matches on root.uuid — passing
+ * the wrong object makes it a silent no-op.
+ */
+function releaseModel(model: LoadedModel, mixer: THREE.AnimationMixer | null): void {
+  if (mixer) {
+    mixer.stopAllAction();
+    mixer.uncacheRoot(mixer.getRoot());
+  }
+  model.scene.traverse((obj) => {
+    if (obj instanceof THREE.SkinnedMesh) {
+      obj.skeleton.boneTexture?.dispose();
+    }
+  });
+  for (const disposable of model.disposables) {
+    disposable.dispose();
+  }
+  model.scene.parent?.remove(model.scene);
+}
+
+/**
  * Core game implementation with dependency injection.
  * This can be tested by passing mock implementations in deps.
  */
@@ -69,6 +117,7 @@ export async function createStrikerGame(
   // Use real implementations by default
   const createRendererImpl = deps.createRenderer || createRenderer;
   const createPhysicsImpl = deps.createPhysics || createPhysicsWorld;
+  const loadModelImpl = deps.loadModel || loadModelReal;
 
   // === Create physics ===
   const physics = await createPhysicsImpl();
@@ -81,22 +130,67 @@ export async function createStrikerGame(
     eventQueue,
   } = physics;
 
-  // === Create renderer ===
-  const rendererInstance = createRendererImpl(ctx.container);
-  const { resize: resizeRenderer, render: renderFrame, dispose: disposeRenderer, forceContextLoss } = rendererInstance;
+  // === Resource acquisition ===
+  // Everything below is created before the factory returns, so the factory — not the shell —
+  // owns releasing it if acquisition throws: the stage only calls destroy() on an instance it
+  // actually received (src/shell/stage.ts), so a rejected factory would otherwise strand a
+  // WebGL context and a rapier world on every failed mount.
+  const acquired = await (async () => {
+    let renderer: RendererInstance | undefined;
+    let world3d: ReturnType<typeof createWorld> | undefined;
+    let player: LoadedModel | undefined;
+    let goalkeeper: LoadedModel | undefined;
 
-  // === Create world ===
-  const maxAnisotropy = rendererInstance.renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
-  const sceneWorld = createWorld(ctx.container.clientWidth, ctx.container.clientHeight, maxAnisotropy);
+    try {
+      // === Create renderer ===
+      renderer = createRendererImpl(ctx.container);
+
+      // === Create world ===
+      const maxAnisotropy = renderer.renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
+      world3d = createWorld(ctx.container.clientWidth, ctx.container.clientHeight, maxAnisotropy);
+
+      // === Load two rigged characters (both use player.glb; differentiated by kit colour) ===
+      player = await loadModelImpl(PLAYER_GLB);
+      goalkeeper = await loadModelImpl(PLAYER_GLB);
+
+      // Both models come from the same GLB today, so the second check is redundant — assert it
+      // anyway: a future split keeper GLB (or a per-mount loader cache) must not silently lose
+      // coverage.
+      assertClipInventory(player, 'player');
+      assertClipInventory(goalkeeper, 'keeper');
+
+      return { renderer, world3d, player, goalkeeper };
+    } catch (error) {
+      // Release in reverse acquisition order, then rethrow unchanged so the shell's error panel
+      // still fires. No mixers exist at this point — pass null explicitly rather than assume it.
+      for (const model of [goalkeeper, player]) {
+        if (model) releaseModel(model, null);
+      }
+      if (world3d) {
+        for (const disposable of world3d.disposables) {
+          disposable.dispose();
+        }
+      }
+      if (renderer) {
+        // Dispose after the world disposables so GL-backed resources go while the context lives.
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
+      freePhysicsWorld(world);
+      throw error;
+    }
+  })();
+
+  const rendererInstance = acquired.renderer;
+  const sceneWorld = acquired.world3d;
+  const playerModel: LoadedModel = acquired.player;
+  const keeperModel: LoadedModel = acquired.goalkeeper;
+
+  const { resize: resizeRenderer, render: renderFrame, dispose: disposeRenderer, forceContextLoss } = rendererInstance;
   const { scene, camera, ball } = sceneWorld;
   const worldDisposables = sceneWorld.disposables;
   const worldPlayer = sceneWorld.player;
   let keeper = sceneWorld.keeper;
-
-  // === Load two rigged characters (both use player.glb; differentiated by kit colour) ===
-  const loadModelImpl = deps.loadModel || loadModelReal;
-  const playerModel: LoadedModel = await loadModelImpl(PLAYER_GLB);
-  const keeperModel: LoadedModel = await loadModelImpl(PLAYER_GLB);
 
   // Remove placeholder groups from world
   scene.remove(worldPlayer);
@@ -735,22 +829,10 @@ export async function createStrikerGame(
         audioUnsubscribe();
       }
 
-      // 2.5. Dispose loaded models (player + keeper)
-      function disposeModel(model: LoadedModel, mixer: THREE.AnimationMixer): void {
-        mixer.stopAllAction();
-        mixer.uncacheRoot(model.scene);
-        model.scene.traverse((obj) => {
-          if (obj instanceof THREE.SkinnedMesh) {
-            obj.skeleton.boneTexture?.dispose();
-          }
-        });
-        for (const d of model.disposables) {
-          d.dispose();
-        }
-        model.scene.parent?.remove(model.scene);
-      }
-      disposeModel(playerModel, playerMixer);
-      disposeModel(keeperModel, keeperMixer);
+      // 2.5. Release loaded models (player + keeper): mixer bindings, bone textures,
+      //      loader-registered disposables, scene-graph detach.
+      releaseModel(playerModel, playerMixer);
+      releaseModel(keeperModel, keeperMixer);
       scene.remove(keeper);
 
       // 3. Traverse Three scene and dispose geometry/material/texture

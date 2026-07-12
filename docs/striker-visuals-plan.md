@@ -44,6 +44,17 @@
 **M5 — Juice + gate.** Ball trail (short line/points trail, pooled), net ripple hook, subtle camera shake on goal (≤ 150 ms, respects `prefers-reduced-motion`), outcome UI polish. Final gate: `npm run check` green; all five portal games regression-played; exit/re-enter ×2; budget report ≤ 5 MB; `LICENSES.md` complete; diff scope per §0.2.
 *Checkpoint M5 = phase gate → PR → CI green → J merges (merge commit).*
 
+**M5 punch list — deferred from the 8a code audit (2026-07-12). Do NOT fix before M5.** The audit's Critical/Major findings were remediated at M3 (keeper mixer `uncacheRoot` root mismatch; factory-acquisition leak on failed model load; clip-inventory assertion; the vacuous disposal test; `LICENSES.md`). These remain open by decision:
+- Net look refinement · fog distance tuning · stand detailing (carried from the M3 checkpoint).
+- **m1** — derive the goal-line and keeper-standing-height literals from constants: `-11` is restated ~20× across `render/models.ts`, `render/world.ts` and `index.ts` instead of `-PENALTY_DISTANCE` (only `physics.ts` does it right), and the keeper's base `y = 1` is a bare literal in both `physics.ts` and `index.ts`.
+- **m2** — consolidate the triple disposal registration: `render/world.ts` registers every scene mesh via a generic traverse, then re-registers the stadium and sky explicitly, and `index.ts` `destroy()` traverses again. Harmless (dispose is idempotent) but the "avoid double-dispose" comment says the opposite of what the code does.
+- **m3** — hide the aim reticle and power meter outside the aiming/powering phases: `ui.ts` has no `hideAimReticle`/`hidePowerMeter`, so both stay on screen through flight, outcome, results and the menu.
+- **m4** — call `ui.hideOutcome()` in `transitionToMenu()`: Escape during the outcome window leaves "GOAL!" rendered over the menu.
+- **m5** — compute the reticle offset from the container width, not `window.innerWidth` (`ui.ts:244`): the reticle mis-tracks whenever the stage isn't full-bleed.
+- **M5 (audit)** — cross-game import enforcement. PLAN §2.1 claims ESLint enforces it; the zones in `eslint.config.js` don't cover games→games (the Phase 1 note says so), and the suggested registry-test backstop was never built. No violation exists today.
+- **m7** — `directionalLight.shadow.dispose()` is never called; the 2048² shadow map is the one resource outside both disposal paths (`forceContextLoss()` covers its GPU side today).
+- Silence the jsdom `HTMLCanvasElement.prototype.getContext` console noise in tests — `buildPitchTexture`'s fallback re-triggers the same jsdom error it exists to dodge, and the phase DoD asks for zero console errors.
+
 ## 3. Known sharp edges (do not rediscover)
 
 - **SkinnedMesh disposal:** disposing the mesh does NOT free the skeleton's bone texture — call `skeleton.boneTexture?.dispose()`; the assets module must track this.
@@ -52,13 +63,16 @@
 - **Frustum culling on skinned meshes** can pop them out mid-dive: set `frustumCulled = false` on the two characters only (not the crowd).
 - **InstancedMesh raycasting/shadows:** crowd must set `castShadow = false` (budget) and needs no raycasting.
 - **`?url` asset imports** keep GLBs out of the JS bundle; confirm in the build report that assets are separate files under the striker chunk's directory.
+- **`setKitColor` mutates loaded materials in place.** Player and keeper are independent only because `loadModel` runs twice with no cache — each mount gets its own material graph. Any future per-mount cache in `render/assets.ts` MUST clone the materials (or the whole scene) per consumer, or the keeper's `setKitColor` overwrites the player's kit.
+- **Clip inventory is asserted at load** (`assertClipInventory` in `index.ts`, run inside the factory's acquisition try/catch). A GLB missing `Idle`/`RunUp`/`Celebrate`/`DiveL`/`DiveR` throws by name instead of soft-locking: a missing `RunUp` leaves the deferred launch unreachable, so the shot never resolves. Update `REQUIRED_CLIPS` when `Kick` lands.
+- **The factory owns what it built before it returns.** The shell only calls `destroy()` on an instance it actually received (`stage.ts`), so anything acquired before the factory resolves (renderer, scene world, rapier world) must be released by the factory's own catch — otherwise a failed GLB load strands a WebGL context and a rapier world per mount attempt.
 
 ## 3b. Blender workflow facts (player2.blend — learned in session, do not rediscover)
 
 - Rig: Quaternius `CharacterArmature`, 32 bones, all-quaternion, scene at 30 fps. Model faces **−Y** in Blender (= +Z in game after glTF export). `Body` is the whole-figure root for posing (legs are its children); **legs are FK** (the FBX import dropped all IK constraints); **`Foot.L/R` and `PoleTarget.L/R` are parented to the root bone, NOT the legs** — foot bones must be keyed to follow leg ends or feet detach from the mesh.
 - **Blender 5.1 slot gotcha:** an NLA strip whose `action_slot` is unbound exports as NOTHING (silent). After any Push Down, verify every strip has a slot (scriptable; this bit us twice).
 - The glTF exporter in 'Actions' mode exports **every action datablock in the file**, regardless of NLA membership or shields — unwanted actions must be *deleted* (not just un-shielded) before export, or they ship in the GLB.
-- Clip inventory contract: `Idle, RunUp, Celebrate, DiveL, DiveR` (+ pending `Kick`); `Jump`/`Roll` are unused riders until the final-export purge. Donor objects `CharacterArmature.001`/`Body1` still in file (hidden), deleted at final cleanup.
+- Clip inventory contract: `Idle, RunUp, Celebrate, DiveL, DiveR` (+ pending `Kick`); `Jump`/`Roll` are unused riders until the final-export purge. Donor objects `CharacterArmature.001`/`Body1` still in file (hidden), deleted at final cleanup. Provenance (corrected 2026-07-12): `Idle` = Mixamo retarget; `RunUp`/`Celebrate`/`Jump`/`Roll` = Quaternius CC0; `DiveL`/`DiveR` = J-original. `Kick`'s provenance (Mixamo vs J-authored) must be recorded in LICENSES.md when it lands — same rule.
 - Export recipe (proven): select armature+Body → `export_scene.gltf` GLB, selected-only, `export_apply`, skins, animations mode ACTIONS, +Y up → gltfpack `-cc -kn` (`-kn` mandatory: material names drive the kit recolour).
 - DiveL/DiveR: 5 keys at frames 0/1, 6, 11, 16 (extension), 24 (hold); J's ready stance keyed at frame 0 AND 1; mirrored via `pose.copy`/`paste(flipped=True)` per keyframe.
 

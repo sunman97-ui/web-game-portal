@@ -6,16 +6,16 @@ This file lists every third-party asset used in the Striker game build, its sour
 
 | File(s) | Asset | Source | License | Notes |
 |---|---|---|---|---|
-| `player.glb` | Player character model with animation clips | Model: [Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter) (CC0). Clips: Idle, DiveL, DiveR (original work — J-authored/tuned, DiveL/DiveR blocking drafted programmatically in-project), RunUp/Celebrate/Jump/Roll (derived from Quaternius CC0 pack; Jump and Roll are unused references, purged at final export). | CC0 (model + Quaternius-derived clips) + original work (Idle, DiveL, DiveR) | Meshopt-compressed. Same model used for keeper via runtime colour override. |
+| `player.glb` | Player character model with animation clips | Model: [Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter) (CC0). Clips — three provenance groups: **Idle**: Mixamo (Adobe), retargeted in Blender onto the Quaternius rig (Mixamo terms: royalty-free embedded game use; NOT CC0; no standalone redistribution). **RunUp, Celebrate, Jump, Roll**: derived from the Quaternius CC0 pack (Jump/Roll unused references, purged at final export). **DiveL, DiveR**: original work (J-authored in Blender; blocking drafted programmatically in-project). | CC0 (model, pack-derived clips) + Mixamo terms (Idle) + original work (DiveL/DiveR) | Meshopt-compressed. Same model used for keeper via runtime colour override. Provenance corrected 2026-07-12. |
 
 Animations were created or retargeted in Blender and merged into `player.glb` with named animation tracks. Raw FBX/Blender sources are stored outside the repo (not committed).
 
-## Not yet acquired
+## In-house procedural (no asset file, no third-party source)
 
 | Asset | Source | License | Notes |
 |---|---|---|---|
-| Pitch grass texture | OpenGameArt or similar CC0 source | CC0 | Seamless tiling, 2K max. Needed for M3. |
-| Stadium geometry | Custom / procedural | In-house | No external license needed. Needed for M3. |
+| Pitch surface (green, mowing stripes, line markings) | Generated at runtime as a `CanvasTexture` by `render/models.ts` (`buildPitchTexture`) | In-house | Delivered at M3. No texture file was acquired — nothing to license. |
+| Stadium geometry (main stand + side stands, seat anchors) | Generated at runtime by `render/stadium.ts` (`buildStadium`) | In-house | Delivered at M3. Merged `BoxGeometry` steps; no external model. |
 
 ## License notes
 

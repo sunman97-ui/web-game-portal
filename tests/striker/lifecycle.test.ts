@@ -5,11 +5,115 @@ import type { GameContext } from '../../src/platform/game-api';
 import { ShellAudioBus } from '../../src/platform/audio';
 import { createShellStorage } from '../../src/platform/storage';
 import { createStrikerGame, type CreateRenderer, type CreatePhysics, type LoadModel } from '../../src/games/striker/index';
+import type { DisposableResource, LoadedModel } from '../../src/games/striker/render/assets';
+
+/**
+ * The clip inventory contract (docs/striker-visuals-plan.md §3b). The factory asserts this at
+ * load time, so every fake loader must satisfy it or the mount rejects.
+ */
+const CLIP_INVENTORY = ['Idle', 'RunUp', 'Celebrate', 'DiveL', 'DiveR'];
+
+function makeClips(names: string[] = CLIP_INVENTORY): THREE.AnimationClip[] {
+  // Zero-track clips: enough for clipAction()/crossFadeTo()/mixer.update() to run.
+  return names.map((name) => new THREE.AnimationClip(name, 1, []));
+}
+
+/** Disposables that record whether the game actually disposed them. */
+function makeRecordingDisposables(count = 3): DisposableResource[] {
+  return Array.from({ length: count }, () => ({
+    disposed: false,
+    dispose(this: DisposableResource) {
+      this.disposed = true;
+    },
+  }));
+}
+
+/**
+ * Fake model loader. Returns a DISTINCT scene per call — the player and keeper are separate
+ * Object3Ds in production (one parent each), and sharing one Group would let the keeper's
+ * container silently steal the player's model.
+ */
+function createFakeLoader(clipNames: string[] = CLIP_INVENTORY): {
+  loadModel: LoadModel;
+  models: LoadedModel[];
+} {
+  const models: LoadedModel[] = [];
+  const loadModel: LoadModel = async () => {
+    const model: LoadedModel = {
+      scene: new THREE.Group(),
+      animations: makeClips(clipNames),
+      disposables: makeRecordingDisposables(),
+    };
+    models.push(model);
+    return model;
+  };
+  return { loadModel, models };
+}
+
+function createFakeRenderer(): {
+  createRenderer: CreateRenderer;
+  dispose: Mock;
+  forceContextLoss: Mock;
+  render: Mock;
+  resize: Mock;
+} {
+  const dispose = vi.fn();
+  const forceContextLoss = vi.fn();
+  const render = vi.fn();
+  const resize = vi.fn();
+  return {
+    createRenderer: () => ({ renderer: {} as any, dispose, forceContextLoss, render, resize }),
+    dispose,
+    forceContextLoss,
+    render,
+    resize,
+  };
+}
+
+function createFakePhysics(): { createPhysics: CreatePhysics; free: Mock; step: Mock } {
+  const free = vi.fn();
+  const step = vi.fn();
+  const createPhysics: CreatePhysics = async () => ({
+    world: {
+      free,
+      step,
+      getRigidBody: vi.fn().mockReturnValue({
+        translation: () => ({ x: 0, y: 0, z: 0 }),
+        linvel: () => ({ x: 0, y: 0, z: 0 }),
+      }),
+    } as any,
+    state: {
+      ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
+      keeper: { position: { x: 0, y: 0, z: 0 } },
+      ballSettlingTime: 0,
+      hitWoodwork: false,
+      keeperTouchedBall: false,
+      ballLeftFrame: false,
+      stepsSinceStrike: 0,
+    },
+    entityMap: new Map(),
+    ballBodyHandle: 0 as any,
+    keeperBodyHandle: 1 as any,
+    goalSensorHandle: 2 as any,
+    eventQueue: {} as any,
+  });
+  return { createPhysics, free, step };
+}
 
 describe('striker lifecycle', () => {
   let raf: Mock;
   let caf: Mock;
   let container: HTMLElement;
+
+  function makeContext(): GameContext {
+    return {
+      container,
+      storage: createShellStorage(),
+      audio: new ShellAudioBus(createShellStorage()),
+      reportScore: vi.fn(),
+      requestExit: vi.fn(),
+    };
+  }
 
   beforeEach(() => {
     // Stub RAF/CAF
@@ -30,68 +134,14 @@ describe('striker lifecycle', () => {
   });
 
   it('destroy() disposes renderer once, cancels RAF, frees physics, and removes listeners', async () => {
-    // Create fake renderer
-    const fakeDispose = vi.fn();
-    const fakeForceContextLoss = vi.fn();
-    const fakeRender = vi.fn();
-    const fakeResize = vi.fn();
-    const fakeRendererImpl: CreateRenderer = () => ({
-      renderer: {} as any,
-      dispose: fakeDispose,
-      forceContextLoss: fakeForceContextLoss,
-      render: fakeRender,
-      resize: fakeResize,
-    });
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+    const loader = createFakeLoader();
 
-    // Create fake physics
-    const fakeFree = vi.fn();
-    const fakeStep = vi.fn();
-    const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: {
-        free: fakeFree,
-        step: fakeStep,
-        getRigidBody: vi.fn().mockReturnValue({
-          translation: () => ({ x: 0, y: 0, z: 0 }),
-          linvel: () => ({ x: 0, y: 0, z: 0 }),
-        }),
-      } as any,
-      state: {
-        ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
-        keeper: { position: { x: 0, y: 0, z: 0 } },
-        ballSettlingTime: 0,
-        hitWoodwork: false,
-        keeperTouchedBall: false,
-        ballLeftFrame: false,
-        stepsSinceStrike: 0,
-      },
-      entityMap: new Map(),
-      ballBodyHandle: 0 as any,
-      keeperBodyHandle: 1 as any,
-      goalSensorHandle: 2 as any,
-      eventQueue: {} as any,
-    });
-
-    // Create fake model loader
-    const fakeLoadModelImpl: LoadModel = async () => ({
-      scene: new THREE.Group(),
-      animations: [],
-      disposables: [],
-    });
-
-    // Create game context
-    const ctx: GameContext = {
-      container,
-      storage: createShellStorage(),
-      audio: new ShellAudioBus(createShellStorage()),
-      reportScore: vi.fn(),
-      requestExit: vi.fn(),
-    };
-
-    // Create game instance with fakes
-    const game = await createStrikerGame(ctx, {
-      createRenderer: fakeRendererImpl,
-      createPhysics: fakePhysicsImpl,
-      loadModel: fakeLoadModelImpl,
+    const game = await createStrikerGame(makeContext(), {
+      createRenderer: renderer.createRenderer,
+      createPhysics: physics.createPhysics,
+      loadModel: loader.loadModel,
     });
 
     // Start the game
@@ -108,9 +158,9 @@ describe('striker lifecycle', () => {
     game.destroy();
 
     // Verify lifecycle cleanup
-    expect(fakeDispose).toHaveBeenCalledTimes(1);
-    expect(fakeForceContextLoss).toHaveBeenCalledTimes(1);
-    expect(fakeFree).toHaveBeenCalledTimes(1);
+    expect(renderer.dispose).toHaveBeenCalledTimes(1);
+    expect(renderer.forceContextLoss).toHaveBeenCalledTimes(1);
+    expect(physics.free).toHaveBeenCalledTimes(1);
 
     // Verify RAF was cancelled
     expect(caf).toHaveBeenCalledWith(1);
@@ -125,56 +175,14 @@ describe('striker lifecycle', () => {
     const materialDisposeSpy = vi.spyOn(THREE.Material.prototype, 'dispose');
     const textureDisposeSpy = vi.spyOn(THREE.Texture.prototype, 'dispose');
 
-    const fakeRendererImpl: CreateRenderer = () => ({
-      renderer: {} as any,
-      dispose: vi.fn(),
-      forceContextLoss: vi.fn(),
-      render: vi.fn(),
-      resize: vi.fn(),
-    });
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+    const loader = createFakeLoader();
 
-    const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: {
-        free: vi.fn(),
-        getRigidBody: vi.fn().mockReturnValue({
-          translation: () => ({ x: 0, y: 0, z: 0 }),
-          linvel: () => ({ x: 0, y: 0, z: 0 }),
-        }),
-      } as any,
-      state: {
-        ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
-        keeper: { position: { x: 0, y: 0, z: 0 } },
-        ballSettlingTime: 0,
-        hitWoodwork: false,
-        keeperTouchedBall: false,
-        ballLeftFrame: false,
-        stepsSinceStrike: 0,
-      },
-      entityMap: new Map(),
-      ballBodyHandle: 0 as any,
-      keeperBodyHandle: 1 as any,
-      goalSensorHandle: 2 as any,
-      eventQueue: {} as any,
-    });
-
-    const fakeLoadModelImpl: LoadModel = async () => ({
-      scene: new THREE.Group(),
-      animations: [],
-      disposables: [],
-    });
-
-    const ctx: GameContext = {
-      container,
-      storage: createShellStorage(),
-      audio: new ShellAudioBus(createShellStorage()),
-      reportScore: vi.fn(),
-      requestExit: vi.fn(),
-    };
-
-    const game = await createStrikerGame(ctx, {
-      createRenderer: fakeRendererImpl,
-      createPhysics: fakePhysicsImpl,
-      loadModel: fakeLoadModelImpl,
+    const game = await createStrikerGame(makeContext(), {
+      createRenderer: renderer.createRenderer,
+      createPhysics: physics.createPhysics,
+      loadModel: loader.loadModel,
     });
 
     game.start();
@@ -191,63 +199,17 @@ describe('striker lifecycle', () => {
 
     // Verify DOM is also cleaned up
     expect(container.children.length).toBe(0);
-
-    geometryDisposeSpy.mockRestore();
-    materialDisposeSpy.mockRestore();
-    textureDisposeSpy.mockRestore();
   });
 
   it('pause() stops the loop; resume() restarts it', async () => {
-    const fakeRendererImpl: CreateRenderer = () => ({
-      renderer: {} as any,
-      dispose: vi.fn(),
-      forceContextLoss: vi.fn(),
-      render: vi.fn(),
-      resize: vi.fn(),
-    });
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+    const loader = createFakeLoader();
 
-    const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: {
-        free: vi.fn(),
-        getRigidBody: vi.fn().mockReturnValue({
-          translation: () => ({ x: 0, y: 0, z: 0 }),
-          linvel: () => ({ x: 0, y: 0, z: 0 }),
-        }),
-      } as any,
-      state: {
-        ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
-        keeper: { position: { x: 0, y: 0, z: 0 } },
-        ballSettlingTime: 0,
-        hitWoodwork: false,
-        keeperTouchedBall: false,
-        ballLeftFrame: false,
-        stepsSinceStrike: 0,
-      },
-      entityMap: new Map(),
-      ballBodyHandle: 0 as any,
-      keeperBodyHandle: 1 as any,
-      goalSensorHandle: 2 as any,
-      eventQueue: {} as any,
-    });
-
-    const fakeLoadModelImpl: LoadModel = async () => ({
-      scene: new THREE.Group(),
-      animations: [],
-      disposables: [],
-    });
-
-    const ctx: GameContext = {
-      container,
-      storage: createShellStorage(),
-      audio: new ShellAudioBus(createShellStorage()),
-      reportScore: vi.fn(),
-      requestExit: vi.fn(),
-    };
-
-    const game = await createStrikerGame(ctx, {
-      createRenderer: fakeRendererImpl,
-      createPhysics: fakePhysicsImpl,
-      loadModel: fakeLoadModelImpl,
+    const game = await createStrikerGame(makeContext(), {
+      createRenderer: renderer.createRenderer,
+      createPhysics: physics.createPhysics,
+      loadModel: loader.loadModel,
     });
 
     game.start();
@@ -272,56 +234,14 @@ describe('striker lifecycle', () => {
     // Spy on window.addEventListener to capture signals passed by the game
     const addEventListenerSpy = vi.spyOn(window, 'addEventListener');
 
-    const fakeRendererImpl: CreateRenderer = () => ({
-      renderer: {} as any,
-      dispose: vi.fn(),
-      forceContextLoss: vi.fn(),
-      render: vi.fn(),
-      resize: vi.fn(),
-    });
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+    const loader = createFakeLoader();
 
-    const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: {
-        free: vi.fn(),
-        getRigidBody: vi.fn().mockReturnValue({
-          translation: () => ({ x: 0, y: 0, z: 0 }),
-          linvel: () => ({ x: 0, y: 0, z: 0 }),
-        }),
-      } as any,
-      state: {
-        ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
-        keeper: { position: { x: 0, y: 0, z: 0 } },
-        ballSettlingTime: 0,
-        hitWoodwork: false,
-        keeperTouchedBall: false,
-        ballLeftFrame: false,
-        stepsSinceStrike: 0,
-      },
-      entityMap: new Map(),
-      ballBodyHandle: 0 as any,
-      keeperBodyHandle: 1 as any,
-      goalSensorHandle: 2 as any,
-      eventQueue: {} as any,
-    });
-
-    const fakeLoadModelImpl: LoadModel = async () => ({
-      scene: new THREE.Group(),
-      animations: [],
-      disposables: [],
-    });
-
-    const ctx: GameContext = {
-      container,
-      storage: createShellStorage(),
-      audio: new ShellAudioBus(createShellStorage()),
-      reportScore: vi.fn(),
-      requestExit: vi.fn(),
-    };
-
-    const game = await createStrikerGame(ctx, {
-      createRenderer: fakeRendererImpl,
-      createPhysics: fakePhysicsImpl,
-      loadModel: fakeLoadModelImpl,
+    const game = await createStrikerGame(makeContext(), {
+      createRenderer: renderer.createRenderer,
+      createPhysics: physics.createPhysics,
+      loadModel: loader.loadModel,
     });
 
     game.start();
@@ -353,68 +273,120 @@ describe('striker lifecycle', () => {
     for (const signal of capturedSignals) {
       expect(signal.aborted).toBe(true);
     }
-
-    addEventListenerSpy.mockRestore();
   });
 
-  it('loadModel injectable via DI seam; dispose chain handles loaded resources', async () => {
-    const loadedScene = new THREE.Group();
-    const fakeLoadModelImpl: LoadModel = async () => ({
-      scene: loadedScene,
-      animations: [],
-      disposables: [],
-    });
+  it('destroy() drains both models’ disposables and uncaches each mixer on its OWN root', async () => {
+    const stopAllActionSpy = vi.spyOn(THREE.AnimationMixer.prototype, 'stopAllAction');
+    const uncacheRootSpy = vi.spyOn(THREE.AnimationMixer.prototype, 'uncacheRoot');
 
-    const fakeRendererImpl: CreateRenderer = () => ({
-      renderer: {} as any,
-      dispose: vi.fn(),
-      forceContextLoss: vi.fn(),
-      render: vi.fn(),
-      resize: vi.fn(),
-    });
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+    const loader = createFakeLoader();
 
-    const fakePhysicsImpl: CreatePhysics = async () => ({
-      world: {
-        free: vi.fn(),
-        getRigidBody: vi.fn().mockReturnValue({
-          translation: () => ({ x: 0, y: 0, z: 0 }),
-          linvel: () => ({ x: 0, y: 0, z: 0 }),
-        }),
-      } as any,
-      state: {
-        ball: { position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
-        keeper: { position: { x: 0, y: 0, z: 0 } },
-        ballSettlingTime: 0,
-        hitWoodwork: false,
-        keeperTouchedBall: false,
-        ballLeftFrame: false,
-        stepsSinceStrike: 0,
-      },
-      entityMap: new Map(),
-      ballBodyHandle: 0 as any,
-      keeperBodyHandle: 1 as any,
-      goalSensorHandle: 2 as any,
-      eventQueue: {} as any,
-    });
-
-    const ctx: GameContext = {
-      container,
-      storage: createShellStorage(),
-      audio: new ShellAudioBus(createShellStorage()),
-      reportScore: vi.fn(),
-      requestExit: vi.fn(),
-    };
-
-    const game = await createStrikerGame(ctx, {
-      createRenderer: fakeRendererImpl,
-      createPhysics: fakePhysicsImpl,
-      loadModel: fakeLoadModelImpl,
+    const game = await createStrikerGame(makeContext(), {
+      createRenderer: renderer.createRenderer,
+      createPhysics: physics.createPhysics,
+      loadModel: loader.loadModel,
     });
 
     game.start();
+
+    // Player first, keeper second (index.ts loads in that order).
+    expect(loader.models).toHaveLength(2);
+    const [playerModel, keeperModel] = loader.models;
+    expect(playerModel.scene).not.toBe(keeperModel.scene);
+
+    // The keeper's GLB scene is wrapped in a container group; the keeper's mixer is rooted on
+    // that container (the dive tween moves it), not on the GLB scene. Capture it before
+    // destroy() detaches the model from its parent.
+    const keeperContainer = keeperModel.scene.parent;
+    expect(keeperContainer).toBeInstanceOf(THREE.Group);
+    expect(keeperContainer).not.toBe(playerModel.scene);
+
     game.destroy();
 
-    // No crash — all paths handle empty model gracefully
-    expect(true).toBe(true);
+    // Every loader-registered disposable actually disposed, for BOTH models.
+    for (const model of loader.models) {
+      expect(model.disposables.length).toBeGreaterThan(0);
+      for (const disposable of model.disposables) {
+        expect(disposable.disposed).toBe(true);
+      }
+    }
+
+    // Both mixers torn down.
+    expect(stopAllActionSpy).toHaveBeenCalledTimes(2);
+    expect(uncacheRootSpy).toHaveBeenCalledTimes(2);
+
+    // uncacheRoot matches on root.uuid, so it must receive each mixer's actual root: the GLB
+    // scene for the player, the container for the keeper. Passing the keeper's GLB scene
+    // (the pre-fix bug) matches nothing and silently frees no bindings.
+    const uncachedRoots = uncacheRootSpy.mock.calls.map((call) => call[0]);
+    expect(uncachedRoots).toContain(playerModel.scene);
+    expect(uncachedRoots).toContain(keeperContainer);
+    expect(uncachedRoots).not.toContain(keeperModel.scene);
+  });
+
+  it('factory rejects and releases renderer, world, and physics when a model fails to load', async () => {
+    const geometryDisposeSpy = vi.spyOn(THREE.BufferGeometry.prototype, 'dispose');
+    const textureDisposeSpy = vi.spyOn(THREE.Texture.prototype, 'dispose');
+
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+
+    const loadFailure = new Error('GLB fetch failed');
+    const failingLoader: LoadModel = async () => {
+      throw loadFailure;
+    };
+
+    // The original error reaches the shell unchanged, so its error panel still fires.
+    await expect(
+      createStrikerGame(makeContext(), {
+        createRenderer: renderer.createRenderer,
+        createPhysics: physics.createPhysics,
+        loadModel: failingLoader,
+      })
+    ).rejects.toBe(loadFailure);
+
+    // Resources the factory acquired before failing are released — the shell cannot do this
+    // for us, because it never received an instance to call destroy() on.
+    expect(renderer.dispose).toHaveBeenCalledTimes(1);
+    expect(renderer.forceContextLoss).toHaveBeenCalledTimes(1);
+    expect(physics.free).toHaveBeenCalledTimes(1);
+
+    // World disposables (pitch CanvasTexture, geometries, materials, stadium, net, sky) drained.
+    expect(geometryDisposeSpy.mock.calls.length).toBeGreaterThan(5);
+    expect(textureDisposeSpy.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it('factory rejects naming the missing clip when the GLB fails the inventory contract, and still cleans up', async () => {
+    const geometryDisposeSpy = vi.spyOn(THREE.BufferGeometry.prototype, 'dispose');
+    const textureDisposeSpy = vi.spyOn(THREE.Texture.prototype, 'dispose');
+
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+    // A GLB re-export that drops (or renames) RunUp: without this assertion the deferred launch
+    // is unreachable and every shot soft-locks silently.
+    const loader = createFakeLoader(['Idle', 'Celebrate', 'DiveL', 'DiveR']);
+
+    await expect(
+      createStrikerGame(makeContext(), {
+        createRenderer: renderer.createRenderer,
+        createPhysics: physics.createPhysics,
+        loadModel: loader.loadModel,
+      })
+    ).rejects.toThrow(/RunUp/);
+
+    // Same cleanup path as a load failure: models, world, renderer, physics.
+    expect(loader.models.length).toBeGreaterThan(0);
+    for (const model of loader.models) {
+      for (const disposable of model.disposables) {
+        expect(disposable.disposed).toBe(true);
+      }
+    }
+    expect(renderer.dispose).toHaveBeenCalledTimes(1);
+    expect(renderer.forceContextLoss).toHaveBeenCalledTimes(1);
+    expect(physics.free).toHaveBeenCalledTimes(1);
+    expect(geometryDisposeSpy.mock.calls.length).toBeGreaterThan(5);
+    expect(textureDisposeSpy.mock.calls.length).toBeGreaterThan(0);
   });
 });
