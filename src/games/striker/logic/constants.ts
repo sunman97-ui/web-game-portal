@@ -73,10 +73,10 @@ export const CAMERA_FOV = 55; // degrees
 
 // Player idle position (off the camera→keeper sightline). ~0.8 m travel to PLAYER_STRIKE_POS,
 // sized for RunKick's single stride (a longer gap skates the feet) — tunable, J adjusts at playtest.
-export const PLAYER_IDLE_POS = { x: 0.63, y: 0, z: 1.0 };
+export const PLAYER_IDLE_POS = { x: -0.63, y: 0, z: 1.0 };
 
 // Player strike position — root-motion end point during RunKick (just behind/beside the ball)
-export const PLAYER_STRIKE_POS = { x: 0.25, y: 0, z: 0.3 };
+export const PLAYER_STRIKE_POS = { x: -0.25, y: 0, z: 0.3 };
 
 // Character scale — measured via the real GLTFLoader + MeshoptDecoder pipeline
 // (Box3 on the decoded scene, not the raw quantized accessor ints): height ≈ 3.29 m.
