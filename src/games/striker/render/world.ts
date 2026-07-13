@@ -5,7 +5,7 @@
  */
 
 import * as THREE from 'three';
-import { CAMERA_FOV, CAMERA_POSITION, CAMERA_TARGET, PITCH_HALF_X, PITCH_HALF_Z } from '../logic/constants';
+import { CAMERA_FOV, CAMERA_POSITION, CAMERA_TARGET, KEEPER_BASE_Y, PENALTY_DISTANCE, PITCH_HALF_X, PITCH_HALF_Z } from '../logic/constants';
 import { buildBall, buildGoal, buildPitch, buildPitchTexture, buildNet, buildSkyDome } from './models';
 import { buildStadium } from './stadium';
 
@@ -30,6 +30,7 @@ export function createWorld(width: number, height: number, maxAnisotropy = 1): {
   ball: THREE.Object3D;
   disposables: DisposableResource[];
   seatAnchors: THREE.Matrix4[];
+  netRipple: { trigger(worldX: number, worldY: number): void; update(deltaSeconds: number): void };
 } {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xb8d0e0); // horizon colour fallback, matches sky dome + fog
@@ -68,7 +69,7 @@ export function createWorld(width: number, height: number, maxAnisotropy = 1): {
   scene.add(goal);
 
   // === Net ===
-  const net = buildNet();
+  const { net, trigger: triggerNetRipple, update: updateNetRipple } = buildNet();
   scene.add(net);
 
   // === Sky ===
@@ -81,7 +82,7 @@ export function createWorld(width: number, height: number, maxAnisotropy = 1): {
   scene.add(player);
 
   const keeper = new THREE.Object3D(); // placeholder — replaced by rigged char in index.ts
-  keeper.position.set(0, 1, -11);
+  keeper.position.set(0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
   scene.add(keeper);
 
   // === Ball ===
@@ -157,51 +158,20 @@ export function createWorld(width: number, height: number, maxAnisotropy = 1): {
     },
   });
 
-  // 3. Stadium merged geometries and materials (explicit to avoid double-dispose edge cases)
-  stands.traverse((obj: THREE.Object3D) => {
-    if (obj instanceof THREE.Mesh) {
-      const mesh = obj as THREE.Mesh;
-      if (mesh.geometry) {
-        disposables.push({
-          disposed: false,
-          dispose() {
-            mesh.geometry.dispose();
-            this.disposed = true;
-          },
-        });
-      }
-      if (mesh.material) {
-        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const material of materials) {
-          disposables.push({
-            disposed: false,
-            dispose() {
-              material.dispose();
-              this.disposed = true;
-            },
-          });
-        }
-      }
-    }
+  // 3. Directional light's shadow map (not a Mesh; the one GPU resource that was previously
+  // outside every disposal path — forceContextLoss() covered its GPU side, but never explicitly)
+  disposables.push({
+    disposed: false,
+    dispose() {
+      directionalLight.shadow.dispose();
+      this.disposed = true;
+    },
   });
 
-  // 4. Sky geometry and material (explicit)
-  const skyGeometry = (sky as THREE.Mesh).geometry as THREE.BufferGeometry;
-  const skyMaterial = (sky as THREE.Mesh).material as THREE.MeshBasicMaterial;
-  disposables.push({
-    disposed: false,
-    dispose() {
-      skyGeometry.dispose();
-      this.disposed = true;
-    },
-  });
-  disposables.push({
-    disposed: false,
-    dispose() {
-      skyMaterial.dispose();
-      this.disposed = true;
-    },
-  });
+  // Note: stadium (`stands`) and sky meshes are NOT re-registered here — both were already added
+  // to `scene` before the generic Mesh-only traverse above ran, so their geometry/material are
+  // already covered by it. Re-registering them was pure duplication, not a double-dispose
+  // safeguard (dispose() is idempotent either way, so the duplication was harmless but misleading).
 
   return {
     scene,
@@ -213,6 +183,7 @@ export function createWorld(width: number, height: number, maxAnisotropy = 1): {
     ball,
     disposables,
     seatAnchors,
+    netRipple: { trigger: triggerNetRipple, update: updateNetRipple },
   };
 }
 

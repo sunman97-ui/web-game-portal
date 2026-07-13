@@ -27,7 +27,7 @@ const PALETTE: THREE.Color[] = [
   new THREE.Color(0x9c8f7a), // tan
 ];
 
-const SWAY_AMPLITUDE = 0.03; // metres (~3 cm)
+const SWAY_AMPLITUDE = 0.1; // metres (~3 cm)
 const SWAY_FREQUENCY = 1.6; // radians/sec scalar inside the sine
 
 const REACTION_PEAK = 5; // amplitude multiplier at the spike

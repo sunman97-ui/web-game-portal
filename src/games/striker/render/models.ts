@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { BALL_RADIUS, GOAL_HEIGHT, GOAL_WIDTH, POST_RADIUS } from '../logic/constants';
+import { BALL_RADIUS, GOAL_HEIGHT, GOAL_WIDTH, PENALTY_DISTANCE, POST_RADIUS } from '../logic/constants';
 
 /**
  * Visual pitch plane dimensions — larger than the physics pitch (PLAN §4.3c) so the
@@ -77,14 +77,14 @@ export function buildPitchTexture(): THREE.CanvasTexture {
 
   // Goal line: z = -11, x from -20 to +20
   ctx.beginPath();
-  ctx.moveTo(xToCanvas(-20), zToCanvas(-11));
-  ctx.lineTo(xToCanvas(20), zToCanvas(-11));
+  ctx.moveTo(xToCanvas(-20), zToCanvas(-PENALTY_DISTANCE));
+  ctx.lineTo(xToCanvas(20), zToCanvas(-PENALTY_DISTANCE));
   ctx.stroke();
 
   // Touchlines: x = ±20, from the goal line (z=-11) to the near edge (z=+10)
   for (const x of [-20, 20]) {
     ctx.beginPath();
-    ctx.moveTo(xToCanvas(x), zToCanvas(-11));
+    ctx.moveTo(xToCanvas(x), zToCanvas(-PENALTY_DISTANCE));
     ctx.lineTo(xToCanvas(x), zToCanvas(10));
     ctx.stroke();
   }
@@ -92,17 +92,17 @@ export function buildPitchTexture(): THREE.CanvasTexture {
   // Penalty area: regulation ±20.16 clamped to ±19.85 (inside the touchlines), z -11 to +5.5
   ctx.strokeRect(
     xToCanvas(-19.85),
-    zToCanvas(-11),
+    zToCanvas(-PENALTY_DISTANCE),
     xToCanvas(19.85) - xToCanvas(-19.85),
-    zToCanvas(5.5) - zToCanvas(-11)
+    zToCanvas(5.5) - zToCanvas(-PENALTY_DISTANCE)
   );
 
   // Goal area: ±9.16, z -11 to -5.5
   ctx.strokeRect(
     xToCanvas(-9.16),
-    zToCanvas(-11),
+    zToCanvas(-PENALTY_DISTANCE),
     xToCanvas(9.16) - xToCanvas(-9.16),
-    zToCanvas(-5.5) - zToCanvas(-11)
+    zToCanvas(-5.5) - zToCanvas(-PENALTY_DISTANCE)
   );
 
   // Penalty spot: 11 m from the goal line, i.e. z = 0
@@ -151,19 +151,19 @@ export function buildGoal(): THREE.Object3D {
   // Left post
   const postGeometry = new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, GOAL_HEIGHT, 16);
   const leftPost = new THREE.Mesh(postGeometry, frameMaterial);
-  leftPost.position.set(-GOAL_WIDTH / 2, GOAL_HEIGHT / 2, -11);
+  leftPost.position.set(-GOAL_WIDTH / 2, GOAL_HEIGHT / 2, -PENALTY_DISTANCE);
   group.add(leftPost);
 
   // Right post
   const rightPost = new THREE.Mesh(postGeometry, frameMaterial);
-  rightPost.position.set(GOAL_WIDTH / 2, GOAL_HEIGHT / 2, -11);
+  rightPost.position.set(GOAL_WIDTH / 2, GOAL_HEIGHT / 2, -PENALTY_DISTANCE);
   group.add(rightPost);
 
   // Crossbar (horizontal cylinder)
   const crossbarGeometry = new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, GOAL_WIDTH, 16);
   const crossbar = new THREE.Mesh(crossbarGeometry, frameMaterial);
   crossbar.rotateZ(Math.PI / 2); // rotate to horizontal
-  crossbar.position.set(0, GOAL_HEIGHT, -11);
+  crossbar.position.set(0, GOAL_HEIGHT, -PENALTY_DISTANCE);
   group.add(crossbar);
 
   return group;
@@ -180,19 +180,33 @@ export function buildBall(): THREE.Object3D {
   return ball;
 }
 
+const NET_RIPPLE_DURATION_SEC = 0.5;
+const NET_RIPPLE_DEPTH = 0.13; // metres of max inward (further from pitch) displacement
+const NET_RIPPLE_CYCLES = 3; // damped-sine oscillations over the ripple's lifetime
+const NET_RIPPLE_FALLOFF = 2.5; // larger = displacement stays localized closer to the trigger point
+
+export interface NetRipple {
+  net: THREE.Object3D;
+  /** Trigger a ripple centred on a world (x, y) point — e.g. the ball's position on a goal. */
+  trigger(worldX: number, worldY: number): void;
+  /** Advance the ripple; cheap no-op when not rippling. */
+  update(deltaSeconds: number): void;
+}
+
 /**
  * Build a goal net using LineSegments with addressable vertices.
- * Static cloth-look grid mesh attached behind the goal frame.
- * castShadow = false; vertices are organized for later ripple animation (M5).
+ * Static cloth-look grid mesh attached behind the goal frame, with a vertex-displacement ripple
+ * hook (M5) triggered on goals.
+ * castShadow = false.
  */
-export function buildNet(): THREE.Object3D {
+export function buildNet(): NetRipple {
   const netWidth = GOAL_WIDTH;
   const netHeight = GOAL_HEIGHT;
   const netDepth = 1.5; // depth behind the goal
 
-  // Create a grid of vertices
-  const gridX = 10; // columns
-  const gridY = 8; // rows
+  // Create a grid of vertices (denser than the original 10x8 for a better weave look — M5/P1)
+  const gridX = 14; // columns
+  const gridY = 10; // rows
   const gridZ = 3; // depth divisions
 
   const vertices: number[] = [];
@@ -205,7 +219,7 @@ export function buildNet(): THREE.Object3D {
         vertices.push(
           (x / gridX - 0.5) * netWidth,
           (y / gridY) * netHeight,
-          -11 - (z / gridZ) * netDepth
+          -PENALTY_DISTANCE - (z / gridZ) * netDepth
         );
       }
     }
@@ -245,17 +259,53 @@ export function buildNet(): THREE.Object3D {
     }
   }
 
+  const positions = new Float32Array(vertices);
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertices), 3));
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
 
   const material = new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 1, transparent: true, opacity: 0.55 });
   const net = new THREE.LineSegments(geometry, material);
   net.castShadow = false;
 
-  // TODO(M5): ripple hook
+  // Rest-state snapshot to displace from and restore to; positions is mutated in place by update().
+  const restPositions = positions.slice();
+  const positionAttr = geometry.attributes.position as THREE.BufferAttribute;
 
-  return net;
+  let rippleOrigin: { x: number; y: number } | null = null;
+  let rippleElapsed = 0;
+
+  function trigger(worldX: number, worldY: number): void {
+    rippleOrigin = { x: worldX, y: worldY };
+    rippleElapsed = 0;
+  }
+
+  function update(deltaSeconds: number): void {
+    if (!rippleOrigin) return;
+
+    rippleElapsed += deltaSeconds;
+    if (rippleElapsed >= NET_RIPPLE_DURATION_SEC) {
+      positions.set(restPositions);
+      positionAttr.needsUpdate = true;
+      rippleOrigin = null;
+      return;
+    }
+
+    const t = rippleElapsed / NET_RIPPLE_DURATION_SEC;
+    const damped = Math.sin(t * Math.PI * NET_RIPPLE_CYCLES) * (1 - t);
+    for (let i = 0; i < restPositions.length; i += 3) {
+      const rx = restPositions[i];
+      const ry = restPositions[i + 1];
+      const rz = restPositions[i + 2];
+      const dx = rx - rippleOrigin.x;
+      const dy = ry - rippleOrigin.y;
+      const falloff = Math.exp(-(dx * dx + dy * dy) * NET_RIPPLE_FALLOFF);
+      positions[i + 2] = rz - NET_RIPPLE_DEPTH * damped * falloff;
+    }
+    positionAttr.needsUpdate = true;
+  }
+
+  return { net, trigger, update };
 }
 
 /**

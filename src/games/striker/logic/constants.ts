@@ -33,6 +33,7 @@ export const POWER_METER_PERIOD_MS = 1200; // full 0→100→0 cycle
 export const AIM_RETICLE_SPEED = 3.2; // m/s across goal mouth
 
 // Keeper
+export const KEEPER_BASE_Y = 1; // standing/base height above the pitch
 export const KEEPER_DIVE_TIME_MS = 450; // time from strike to full extension
 export const KEEPER_REACH = 2.0; // horizontal distance from goal centre (left/right)
 export const KEEPER_DIVE_Y_LOW = 0.5; // absolute height above pitch for low dives
@@ -68,7 +69,7 @@ export function getKeeperCorrectZoneWeight(difficulty: number): number {
 
 // Camera position (behind the ball, looking at goal)
 export const CAMERA_POSITION = { x: 0, y: 2.2, z: 4.5 };
-export const CAMERA_TARGET = { x: 0, y: 1.2, z: -11 };
+export const CAMERA_TARGET = { x: 0, y: 1.2, z: -PENALTY_DISTANCE };
 export const CAMERA_FOV = 55; // degrees
 
 // Player idle position (off the camera→keeper sightline). ~0.8 m travel to PLAYER_STRIKE_POS,

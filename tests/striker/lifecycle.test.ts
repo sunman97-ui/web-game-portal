@@ -122,6 +122,13 @@ describe('striker lifecycle', () => {
     vi.stubGlobal('requestAnimationFrame', raf);
     vi.stubGlobal('cancelAnimationFrame', caf);
 
+    // jsdom has no real 2D canvas backend — buildPitchTexture()'s documented fallback path
+    // (src/games/striker/render/models.ts) already handles a null context correctly; this just
+    // stops jsdom's own "Not implemented" console noise from firing twice per createWorld() call
+    // (once for the primary canvas, once for the fallback canvas) without touching that fallback
+    // logic itself. Restored by afterEach's vi.restoreAllMocks().
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
     // Create container
     container = document.createElement('div');
     document.body.appendChild(container);
