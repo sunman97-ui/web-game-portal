@@ -51,6 +51,19 @@ describe('createLoop', () => {
     frame(performance.now());
     expect(tick).not.toHaveBeenCalled();
   });
+
+  it('marks running false and surfaces the error when tick() throws, without rescheduling', () => {
+    const error = new Error('boom');
+    const tick = vi.fn().mockImplementation(() => {
+      throw error;
+    });
+    const loop = createLoop(tick);
+    loop.start();
+    const frame = raf.mock.calls[0][0] as (now: number) => void;
+    expect(() => frame(performance.now())).toThrow(error);
+    expect(loop.running).toBe(false);
+    expect(raf).toHaveBeenCalledTimes(1); // not rescheduled after the throw
+  });
 });
 
 describe('createInputBinder', () => {
@@ -84,6 +97,7 @@ describe('stage lifecycle', () => {
     pause: Mock;
     resume: Mock;
     destroy: Mock;
+    resize: Mock;
   };
   let capturedCtx: GameContext | undefined;
 
@@ -119,6 +133,7 @@ describe('stage lifecycle', () => {
       pause: vi.fn(),
       resume: vi.fn(),
       destroy: vi.fn(),
+      resize: vi.fn(),
     };
     stage = createStage(host, {
       audio: new ShellAudioBus(createShellStorage()),
@@ -216,5 +231,18 @@ describe('stage lifecycle', () => {
     await mountPromise;
     expect(instance.start).not.toHaveBeenCalled();
     expect(instance.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('debounces window resize (~100ms trailing) before notifying the game', async () => {
+    vi.useFakeTimers();
+    await stage.mount(makeEntry());
+    const before = instance.resize.mock.calls.length;
+    window.dispatchEvent(new Event('resize'));
+    window.dispatchEvent(new Event('resize'));
+    window.dispatchEvent(new Event('resize'));
+    expect(instance.resize.mock.calls.length).toBe(before);
+    vi.advanceTimersByTime(100);
+    expect(instance.resize.mock.calls.length).toBe(before + 1);
+    vi.useRealTimers();
   });
 });

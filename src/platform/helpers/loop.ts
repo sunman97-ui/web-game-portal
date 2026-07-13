@@ -22,7 +22,12 @@ export function createLoop(tick: (deltaMs: number) => void): GameLoop {
     if (!running) return;
     const delta = Math.min(now - last, MAX_DELTA_MS);
     last = now;
-    tick(delta);
+    try {
+      tick(delta);
+    } catch (error) {
+      running = false;
+      throw error;
+    }
     if (running) rafId = requestAnimationFrame(frame);
   };
 

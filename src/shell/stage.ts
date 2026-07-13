@@ -43,6 +43,7 @@ export function createStage(host: HTMLElement, deps: StageDeps): Stage {
   let stageListeners: AbortController | null = null;
   let paused = false;
   let mountToken = 0;
+  let resizeTimer = 0;
 
   function pause(): void {
     if (!instance || paused) return;
@@ -69,6 +70,14 @@ export function createStage(host: HTMLElement, deps: StageDeps): Stage {
     instance.resize?.(container.clientWidth, container.clientHeight);
   }
 
+  function scheduleResize(): void {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeTimer = 0;
+      notifyResize();
+    }, 100);
+  }
+
   function renderError(title: string): void {
     host.innerHTML = '';
     const panel = document.createElement('div');
@@ -87,6 +96,8 @@ export function createStage(host: HTMLElement, deps: StageDeps): Stage {
     mountToken++; // invalidates any in-flight mount
     stageListeners?.abort();
     stageListeners = null;
+    clearTimeout(resizeTimer);
+    resizeTimer = 0;
     if (instance) {
       try {
         instance.destroy();
@@ -168,7 +179,7 @@ export function createStage(host: HTMLElement, deps: StageDeps): Stage {
         { signal },
       );
       window.addEventListener('blur', autoPause, { signal });
-      window.addEventListener('resize', () => notifyResize(), { signal });
+      window.addEventListener('resize', scheduleResize, { signal });
 
       instance.start();
       notifyResize();

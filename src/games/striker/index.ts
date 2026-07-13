@@ -863,10 +863,12 @@ export async function createStrikerGame(
 
     pause() {
       loop.stop();
+      if (currentScene.type !== 'menu') sfx.stopRadio();
     },
 
     resume() {
       loop.start();
+      if (currentScene.type !== 'menu') sfx.startRadio();
     },
 
     resize(width: number, height: number) {

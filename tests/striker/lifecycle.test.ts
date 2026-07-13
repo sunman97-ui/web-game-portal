@@ -100,8 +100,10 @@ function createFakePhysics(): { createPhysics: CreatePhysics; free: Mock; step: 
   return { createPhysics, free, step };
 }
 
-function createFakeAudio(): { createAudio: CreateAudio; dispose: Mock } {
+function createFakeAudio(): { createAudio: CreateAudio; dispose: Mock; startRadio: Mock; stopRadio: Mock } {
   const dispose = vi.fn();
+  const startRadio = vi.fn();
+  const stopRadio = vi.fn();
   const createAudio: CreateAudio = () => ({
     whistle: vi.fn(),
     kick: vi.fn(),
@@ -109,11 +111,11 @@ function createFakeAudio(): { createAudio: CreateAudio; dispose: Mock } {
     save: vi.fn(),
     miss: vi.fn(),
     woodwork: vi.fn(),
-    startRadio: vi.fn(),
-    stopRadio: vi.fn(),
+    startRadio,
+    stopRadio,
     dispose,
   });
-  return { createAudio, dispose };
+  return { createAudio, dispose, startRadio, stopRadio };
 }
 
 describe('striker lifecycle', () => {
@@ -384,6 +386,29 @@ describe('striker lifecycle', () => {
     expect(instancedMeshDisposeSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('pause()/resume() do not touch the radio while still on the main menu', async () => {
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+    const loader = createFakeLoader();
+    const audio = createFakeAudio();
+
+    const game = await createStrikerGame(makeContext(), {
+      createRenderer: renderer.createRenderer,
+      createPhysics: physics.createPhysics,
+      loadModel: loader.loadModel,
+      createAudio: audio.createAudio,
+    });
+
+    game.start(); // shows the main menu; radio has not started yet
+    game.pause();
+    game.resume();
+
+    expect(audio.stopRadio).not.toHaveBeenCalled();
+    expect(audio.startRadio).not.toHaveBeenCalled();
+
+    game.destroy();
+  });
+
   it('factory rejects and releases renderer, world, and physics when a model fails to load', async () => {
     const geometryDisposeSpy = vi.spyOn(THREE.BufferGeometry.prototype, 'dispose');
     const textureDisposeSpy = vi.spyOn(THREE.Texture.prototype, 'dispose');
@@ -450,5 +475,28 @@ describe('striker lifecycle', () => {
     expect(physics.free).toHaveBeenCalledTimes(1);
     expect(geometryDisposeSpy.mock.calls.length).toBeGreaterThan(5);
     expect(textureDisposeSpy.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it('pause()/resume() do not touch the radio while still on the main menu', async () => {
+    const renderer = createFakeRenderer();
+    const physics = createFakePhysics();
+    const loader = createFakeLoader();
+    const audio = createFakeAudio();
+
+    const game = await createStrikerGame(makeContext(), {
+      createRenderer: renderer.createRenderer,
+      createPhysics: physics.createPhysics,
+      loadModel: loader.loadModel,
+      createAudio: audio.createAudio,
+    });
+
+    game.start(); // shows the main menu; radio has not started yet
+    game.pause();
+    game.resume();
+
+    expect(audio.stopRadio).not.toHaveBeenCalled();
+    expect(audio.startRadio).not.toHaveBeenCalled();
+
+    game.destroy();
   });
 });

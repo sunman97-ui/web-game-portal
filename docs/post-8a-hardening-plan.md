@@ -17,10 +17,10 @@
 
 ## 1. Fixed decisions (no re-litigating — J-decided 2026-07-12)
 
-- **Pause blocks ALL input.** Not a per-game fix by default: the root cause is `src/shell/overlay.ts` (capture handler passes through all keys except Escape/Tab, contradicting its own comment at line 159). Fix there first; per-game gating only where the shell-level fix cannot reach (see §2 M1).
+- **Pause blocks ALL input.** Not a per-game fix by default: the root cause was `src/shell/overlay.ts` (capture handler passed through all keys except Escape/Tab, contradicting its own comment then at line 159). Fix there first; per-game gating only where the shell-level fix cannot reach (see §2 M1). **✅ Fixed at M1 (2026-07-13)** — see §2 M1 checkpoint.
 - **Striker power is two presses** (confirm aim → lock power). The fix is the `event.repeat` guard + correcting the manifest's "Space (hold) power" wording — NOT a hold-and-release rebuild.
 - **Vertical (high/low) aiming is deferred to Phase 8** as a feature. The dormant `aimHeight`/keeper high-low learning is by design until then — do not "fix" it here (see §4b).
-- **Pause also stops ambient audio (J-decided 2026-07-13, added post-merge — see §5).** Phase 8b's radio (`audio.ts`) keeps playing under the pause overlay today because `pause()` (`index.ts`) only calls `loop.stop()`. Add a hook so pausing/resuming striker also stops/restarts the radio — not a separate mute state, and not routed through `AudioBus.muted` (that stays the global, user-controlled mute).
+- **Pause also stops ambient audio (J-decided 2026-07-13, added post-merge — see §5).** Phase 8b's radio (`audio.ts`) kept playing under the pause overlay because `pause()` (`index.ts`) only called `loop.stop()`. **✅ Fixed at M1 (2026-07-13)** — `pause()`/`resume()` now call `sfx.stopRadio()`/`sfx.startRadio()`, mirroring `transitionToMenu()`'s existing pattern (chosen over a dedicated pause/resume hook on `audio.ts` — J-decided), gated on `currentScene.type !== 'menu'` so pausing before Training/Match is picked doesn't spuriously start the radio. Not a separate mute state; not routed through `AudioBus.muted`. See §5.
 - No new npm dependencies.
 
 ## 2. Milestones — STOP at each checkpoint
@@ -36,6 +36,26 @@
 - `audio.ts`/`index.ts` (added 2026-07-13, see §5): `pause()` stops the radio, `resume()` restarts it — mirror `transitionToMenu()`'s existing `sfx.stopRadio()` pattern, or add a dedicated pause hook if resuming mid-track is preferred; decide at M1 based on what feels right in playtest. SFX one-shots need no change — once this milestone's overlay fix lands, no keydown can reach the game while paused, so they can't fire.
 - Per-game input gates ONLY if M0 found leaks the overlay fix can't close.
 *Checkpoint M1: check green + J manually verifies pause in all five games (keys and clicks dead while paused, resume clean). Commit.*
+*✅ 2026-07-13 — Implemented and verified. `overlay.ts` capture handler now swallows every
+key (Escape→resume, Tab→focus trap, Enter/Space→explicit `.click()` on the focused button,
+since native activation can't reach the target once `stopPropagation()` runs at capture phase
+— J-decided over leaving Space/Enter inert, see §4). `loop.ts` guards a throwing `tick()`
+(sets `running = false`, rethrows so the error still surfaces, doesn't reschedule a frame).
+`stage.ts` debounces window resize ~100ms trailing. Striker's `pause()`/`resume()` stop/start
+the radio via the mirror-`transitionToMenu()` pattern gated on `currentScene.type !== 'menu'`
+(J-decided over a dedicated pause/resume hook — see §5 for the menu-guard correctness issue
+this caught). `npm run check` green — typecheck, lint, 258 tests (5 new: 2 in
+`overlay.test.ts`, 2 in `lifecycle.test.ts`, 1 in `tests/striker/lifecycle.test.ts`) —
+independently re-run and confirmed, not taken solely from the implementing agent's report.
+Contract-v1 verified untouched: `git diff` on `game-api.ts` is empty and its last touching
+commit is still the original Phase 1 commit (`b7a0d3d`); no `GameInstance` method signature
+changed in any touched file. J manually verified pause across all five games (keys/clicks
+dead while paused, resume clean) plus striker's radio start/stop/silent-on-menu-pause and the
+resize debounce. No per-game input gates were needed — M0's one confirmed leak (fishing) is
+closed by the overlay fix alone, as predicted. Changed files: `src/shell/overlay.ts`,
+`src/platform/helpers/loop.ts`, `src/shell/stage.ts`, `src/games/striker/index.ts`,
+`tests/overlay.test.ts`, `tests/lifecycle.test.ts`, `tests/striker/lifecycle.test.ts`. Not yet
+committed — J commits after this doc sign-off.*
 
 **M2 — Striker fixes.**
 - `index.ts:818-844` (shifted from the original audit's `761-787` by Phase 8b's audio wiring — re-verified 2026-07-13, same handler, same missing guard): `if (event.repeat) return;` on the Space/Enter handler (audit H4); update `manifest.ts` controls wording to the two-press reality. Note: without this guard, holding Space now also spams `sfx.kick()`/`sfx.whistle()` on every repeat — audibly obvious since Phase 8b, reinforcing this is still live.
@@ -56,7 +76,7 @@ Per `docs/templates/spec-template.md` §3: check result run last; budget confirm
 
 ## 4. Known sharp edges (do not rediscover)
 
-- **The overlay's focused Resume button:** while paused, focus sits on Resume, so Space triggers a button click (resume) *in addition to* any leaked game handler. After the M1 fix, verify Space still activates the focused button OR is reserved — decide and document which at M1.
+- **The overlay's focused Resume button:** while paused, focus sits on Resume, so Space triggers a button click (resume) *in addition to* any leaked game handler — true pre-M1. **✅ Resolved at M1 (2026-07-13):** once `overlay.ts` calls `stopPropagation()` on every keydown at capture phase, the event never reaches the target, so native Space/Enter-activates-button no longer fires on its own. J decided to keep it working rather than let it go inert: the capture handler now explicitly calls `.click()` on `document.activeElement` for Enter/Space when it's one of the three menu buttons, preserving keyboard access to Sound/Exit (not just Escape-to-resume).
 - **`loop.ts` `running` flag:** `frame()` re-schedules only when `running` is still true after `tick()` — a tick that calls `stop()` must stay honored by any guard added.
 - **jsdom has no WebGL/canvas:** platform/shell tests use the established fake/spy patterns in `tests/` — do not construct real renderers.
 - *(Write-back rule: add edges learned mid-phase here in the milestone's closing commit.)*
@@ -104,6 +124,22 @@ Per `docs/templates/spec-template.md` §3: check result run last; budget confirm
   §1 describes (Pause button/`P` leaves it playing; Escape-to-menu already stops it via
   `transitionToMenu()`'s existing `sfx.stopRadio()` — different code path). No milestone's
   scope changed by these findings; M1 proceeds as written.
+
+- **2026-07-13 — M1 decisions locked and implemented:** two items §2 M1 left open were
+  decided by J before implementation, not left to the implementing agent's judgment: (a)
+  Enter/Space in the pause menu explicitly activates the focused button (`.click()` on
+  `document.activeElement`) rather than going inert, since `stopPropagation()` at capture
+  phase now prevents native button activation from firing on its own — see §4. (b) Striker's
+  radio pause/resume mirrors `transitionToMenu()`'s existing `sfx.stopRadio()`/`startRadio()`
+  pattern rather than adding dedicated `pauseRadio()`/`resumeRadio()` hooks to `audio.ts` —
+  see §1. A correctness issue surfaced while specifying (b), caught before implementation:
+  naively calling `sfx.startRadio()` unconditionally on every `resume()` would start the
+  radio even when pausing while still on striker's own main menu (before Training/Match is
+  picked, where the radio was never started). `currentScene.type`
+  (`'menu' | 'training' | 'match' | 'results'`) correlates exactly with whether the radio
+  should be active, so both `pause()` and `resume()` gate on `currentScene.type !== 'menu'`.
+  Regression test: `tests/striker/lifecycle.test.ts` — "pause()/resume() do not touch the
+  radio while still on the main menu".
 
 ## 6. Definition of done (mirror at PR)
 

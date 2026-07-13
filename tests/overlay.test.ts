@@ -194,4 +194,22 @@ describe('openPauseMenu', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(onResume).not.toHaveBeenCalled();
   });
+
+  it('swallows a non-Escape/Tab key and stops it reaching the game underneath', () => {
+    const gameHandler = vi.fn();
+    window.addEventListener('keydown', gameHandler); // stand-in for a game's own bubble-phase window listener
+    openPauseMenu(root, { audio: makeAudio(), onResume: vi.fn(), onExit: vi.fn() });
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    expect(gameHandler).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', gameHandler);
+  });
+
+  it('Space activates the focused button', () => {
+    const onExit = vi.fn();
+    openPauseMenu(root, { audio: makeAudio(), onResume: vi.fn(), onExit });
+    const buttons = Array.from(root.querySelectorAll('button'));
+    buttons[2].focus(); // Exit
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
 });

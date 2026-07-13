@@ -140,20 +140,29 @@ export function openPauseMenu(root: HTMLElement, deps: PauseMenuDeps): PauseMenu
 
   const buttons = [resume, mute, exit];
   const onKeydown = (event: KeyboardEvent): void => {
+    // Swallow every key while paused so the game underneath never sees them.
+    event.preventDefault();
+    event.stopPropagation();
+
     if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
       deps.onResume();
       return;
     }
     if (event.key === 'Tab') {
       // Minimal focus trap across the three buttons.
-      event.preventDefault();
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const next = event.shiftKey
         ? (index - 1 + buttons.length) % buttons.length
         : (index + 1) % buttons.length;
       buttons[Math.max(0, next)].focus();
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      // Native Space/Enter-activates-button can't reach the target once we
+      // stopPropagation() here at capture phase, so trigger it explicitly.
+      if (document.activeElement instanceof HTMLButtonElement && buttons.includes(document.activeElement)) {
+        document.activeElement.click();
+      }
     }
   };
   // Capture phase so the game underneath never sees keys while paused.
