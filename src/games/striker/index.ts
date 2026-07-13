@@ -16,6 +16,7 @@ import { createBallTrail, type BallTrail } from './render/ballTrail';
 import { createCameraShake } from './render/cameraShake';
 import { createUI } from './ui';
 import { loadModel as loadModelReal, type LoadedModel } from './render/assets';
+import { createStrikerAudio, type CreateAudio } from './audio';
 import PLAYER_GLB from './assets/player.glb?url';
 import {
   createMenuScene,
@@ -44,6 +45,7 @@ import type { ShotOutcome } from './physics';
 export type CreateRenderer = typeof createRenderer;
 export type CreatePhysics = typeof createPhysicsWorld;
 export type LoadModel = typeof loadModelReal;
+export type { CreateAudio };
 
 export interface RendererInstance {
   renderer: THREE.WebGLRenderer;
@@ -59,6 +61,7 @@ export interface GameDependencies {
   createRenderer?: CreateRenderer;
   createPhysics?: CreatePhysics;
   loadModel?: LoadModel;
+  createAudio?: CreateAudio;
 }
 
 /**
@@ -120,6 +123,7 @@ export async function createStrikerGame(
   const createRendererImpl = deps.createRenderer || createRenderer;
   const createPhysicsImpl = deps.createPhysics || createPhysicsWorld;
   const loadModelImpl = deps.loadModel || loadModelReal;
+  const createAudioImpl = deps.createAudio || createStrikerAudio;
 
   // === Create physics ===
   const physics = await createPhysicsImpl();
@@ -355,8 +359,12 @@ export async function createStrikerGame(
     powerKeyDown: false,
   };
 
+  // === Audio ===
+  const sfx = createAudioImpl(ctx.audio);
+
   // === Helper: Initialize a new shot ===
   function initializeNewShot(): void {
+    sfx.whistle();
     if (currentScene.type === 'training') {
       currentScene = trainingStartNewShot(currentScene);
     } else if (currentScene.type === 'match') {
@@ -434,16 +442,25 @@ export async function createStrikerGame(
     }
 
     // === Crossfade player animation: RunKick → Celebrate (if goal) ===
-    if (outcome === 'goal' && playerCurrentAction && playerCelebrateAction) {
-      playerCelebrateAction.reset();
-      playerCelebrateAction.clampWhenFinished = true; // Play once and hold
-      playerCelebrateAction.setEffectiveWeight(1);
-      playerCelebrateAction.play();
-      playerCurrentAction.crossFadeTo(playerCelebrateAction, 0.15, false);
-      playerCurrentAction = playerCelebrateAction;
-      crowd.triggerGoalReaction();
-      netRipple.trigger(physicsState.ball.position.x, physicsState.ball.position.y);
-      cameraShake.trigger();
+    if (outcome === 'goal') {
+      sfx.goal();
+      if (playerCurrentAction && playerCelebrateAction) {
+        playerCelebrateAction.reset();
+        playerCelebrateAction.clampWhenFinished = true; // Play once and hold
+        playerCelebrateAction.setEffectiveWeight(1);
+        playerCelebrateAction.play();
+        playerCurrentAction.crossFadeTo(playerCelebrateAction, 0.15, false);
+        playerCurrentAction = playerCelebrateAction;
+        crowd.triggerGoalReaction();
+        netRipple.trigger(physicsState.ball.position.x, physicsState.ball.position.y);
+        cameraShake.trigger();
+      }
+    } else if (outcome === 'save') {
+      sfx.save();
+    } else if (outcome === 'miss') {
+      sfx.miss();
+    } else if (outcome === 'post') {
+      sfx.woodwork();
     }
 
     ui.showOutcome(outcome);
@@ -459,6 +476,7 @@ export async function createStrikerGame(
     if (!shotFlow) return;
 
     const { vx, vy, vz, effectiveAimX, aimHeight } = computeShotVelocity(shotFlow.shotState);
+    sfx.kick();
 
     // Record shot in keeper history so difficulty adaptation learns the player's pattern
     const zone = getShotZone(effectiveAimX, aimHeight);
@@ -487,6 +505,7 @@ export async function createStrikerGame(
 
   // === Helper: Transition to menu ===
   function transitionToMenu(): void {
+    sfx.stopRadio();
     ui.hideMenuButtons();
     ui.hideMatchHUD();
     ui.hideResultsScreen();
@@ -532,12 +551,14 @@ export async function createStrikerGame(
       () => {
         // Training clicked
         ui.hideMenuButtons();
+        sfx.startRadio();
         currentScene = createTrainingScene();
         initializeNewShot();
       },
       () => {
         // Match clicked
         ui.hideMenuButtons();
+        sfx.startRadio();
         currentScene = createMatchScene();
         initializeNewShot();
         ui.updateMatchHUD(1, 0, 0);
@@ -832,14 +853,10 @@ export async function createStrikerGame(
   };
 
   // === Game lifecycle ===
-  let audioUnsubscribe: (() => void) | null = null;
 
   return {
     start() {
       loop.start();
-      audioUnsubscribe = ctx.audio.onMuteChange(() => {
-        // Silence game audio when muted (M5: implement actual audio)
-      });
       // Show menu on start
       showMenuUI();
     },
@@ -862,13 +879,13 @@ export async function createStrikerGame(
       // 1. Stop loop (cancels RAF)
       loop.stop();
 
-      // 2. Dispose input + unsubscribe audio
+      // 2. Dispose input
       input.dispose();
-      if (audioUnsubscribe) {
-        audioUnsubscribe();
-      }
 
-      // 2.5. Release loaded models (player + keeper): mixer bindings, bone textures,
+      // 2.5. Dispose audio (closes AudioContext, stops radio, unsubscribes mute)
+      sfx.dispose();
+
+      // 2.6. Release loaded models (player + keeper): mixer bindings, bone textures,
       //      loader-registered disposables, scene-graph detach.
       releaseModel(playerModel, playerMixer);
       releaseModel(keeperModel, keeperMixer);

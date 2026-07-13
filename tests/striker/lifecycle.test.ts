@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import type { GameContext } from '../../src/platform/game-api';
 import { ShellAudioBus } from '../../src/platform/audio';
 import { createShellStorage } from '../../src/platform/storage';
-import { createStrikerGame, type CreateRenderer, type CreatePhysics, type LoadModel } from '../../src/games/striker/index';
+import { createStrikerGame, type CreateRenderer, type CreatePhysics, type LoadModel, type CreateAudio } from '../../src/games/striker/index';
 import type { DisposableResource, LoadedModel } from '../../src/games/striker/render/assets';
 
 /**
@@ -100,6 +100,22 @@ function createFakePhysics(): { createPhysics: CreatePhysics; free: Mock; step: 
   return { createPhysics, free, step };
 }
 
+function createFakeAudio(): { createAudio: CreateAudio; dispose: Mock } {
+  const dispose = vi.fn();
+  const createAudio: CreateAudio = () => ({
+    whistle: vi.fn(),
+    kick: vi.fn(),
+    goal: vi.fn(),
+    save: vi.fn(),
+    miss: vi.fn(),
+    woodwork: vi.fn(),
+    startRadio: vi.fn(),
+    stopRadio: vi.fn(),
+    dispose,
+  });
+  return { createAudio, dispose };
+}
+
 describe('striker lifecycle', () => {
   let raf: Mock;
   let caf: Mock;
@@ -144,11 +160,13 @@ describe('striker lifecycle', () => {
     const renderer = createFakeRenderer();
     const physics = createFakePhysics();
     const loader = createFakeLoader();
+    const audio = createFakeAudio();
 
     const game = await createStrikerGame(makeContext(), {
       createRenderer: renderer.createRenderer,
       createPhysics: physics.createPhysics,
       loadModel: loader.loadModel,
+      createAudio: audio.createAudio,
     });
 
     // Start the game
@@ -168,6 +186,7 @@ describe('striker lifecycle', () => {
     expect(renderer.dispose).toHaveBeenCalledTimes(1);
     expect(renderer.forceContextLoss).toHaveBeenCalledTimes(1);
     expect(physics.free).toHaveBeenCalledTimes(1);
+    expect(audio.dispose).toHaveBeenCalledTimes(1);
 
     // Verify RAF was cancelled
     expect(caf).toHaveBeenCalledWith(1);
@@ -185,11 +204,13 @@ describe('striker lifecycle', () => {
     const renderer = createFakeRenderer();
     const physics = createFakePhysics();
     const loader = createFakeLoader();
+    const audio = createFakeAudio();
 
     const game = await createStrikerGame(makeContext(), {
       createRenderer: renderer.createRenderer,
       createPhysics: physics.createPhysics,
       loadModel: loader.loadModel,
+      createAudio: audio.createAudio,
     });
 
     game.start();
@@ -212,11 +233,13 @@ describe('striker lifecycle', () => {
     const renderer = createFakeRenderer();
     const physics = createFakePhysics();
     const loader = createFakeLoader();
+    const audio = createFakeAudio();
 
     const game = await createStrikerGame(makeContext(), {
       createRenderer: renderer.createRenderer,
       createPhysics: physics.createPhysics,
       loadModel: loader.loadModel,
+      createAudio: audio.createAudio,
     });
 
     game.start();
@@ -244,11 +267,13 @@ describe('striker lifecycle', () => {
     const renderer = createFakeRenderer();
     const physics = createFakePhysics();
     const loader = createFakeLoader();
+    const audio = createFakeAudio();
 
     const game = await createStrikerGame(makeContext(), {
       createRenderer: renderer.createRenderer,
       createPhysics: physics.createPhysics,
       loadModel: loader.loadModel,
+      createAudio: audio.createAudio,
     });
 
     game.start();
@@ -289,11 +314,13 @@ describe('striker lifecycle', () => {
     const renderer = createFakeRenderer();
     const physics = createFakePhysics();
     const loader = createFakeLoader();
+    const audio = createFakeAudio();
 
     const game = await createStrikerGame(makeContext(), {
       createRenderer: renderer.createRenderer,
       createPhysics: physics.createPhysics,
       loadModel: loader.loadModel,
+      createAudio: audio.createAudio,
     });
 
     game.start();
@@ -342,11 +369,13 @@ describe('striker lifecycle', () => {
     const renderer = createFakeRenderer();
     const physics = createFakePhysics();
     const loader = createFakeLoader();
+    const audio = createFakeAudio();
 
     const game = await createStrikerGame(makeContext(), {
       createRenderer: renderer.createRenderer,
       createPhysics: physics.createPhysics,
       loadModel: loader.loadModel,
+      createAudio: audio.createAudio,
     });
 
     game.start();
@@ -361,6 +390,7 @@ describe('striker lifecycle', () => {
 
     const renderer = createFakeRenderer();
     const physics = createFakePhysics();
+    const audio = createFakeAudio();
 
     const loadFailure = new Error('GLB fetch failed');
     const failingLoader: LoadModel = async () => {
@@ -373,6 +403,7 @@ describe('striker lifecycle', () => {
         createRenderer: renderer.createRenderer,
         createPhysics: physics.createPhysics,
         loadModel: failingLoader,
+        createAudio: audio.createAudio,
       })
     ).rejects.toBe(loadFailure);
 
@@ -393,6 +424,7 @@ describe('striker lifecycle', () => {
 
     const renderer = createFakeRenderer();
     const physics = createFakePhysics();
+    const audio = createFakeAudio();
     // A GLB re-export that drops (or renames) RunKick: without this assertion the deferred launch
     // is unreachable and every shot soft-locks silently.
     const loader = createFakeLoader(['Idle', 'Celebrate', 'DiveL', 'DiveR']);
@@ -402,6 +434,7 @@ describe('striker lifecycle', () => {
         createRenderer: renderer.createRenderer,
         createPhysics: physics.createPhysics,
         loadModel: loader.loadModel,
+        createAudio: audio.createAudio,
       })
     ).rejects.toThrow(/RunKick/);
 
