@@ -22,9 +22,11 @@
 ## Working style
 
 - Work phase by phase per PLAN.md §5. At each phase start, outline the intended steps and wait for approval before executing; summarize briefly when the phase's "done when" criteria pass.
+- When drafting an implementation guide for a phase or feature (a new `docs/*-plan.md` or spec), follow `docs/templates/spec-template.md` exactly — structure, checkpoint protocol, and report format included. This applies ONLY to phase/feature implementation guides, not to other documentation.
 - Before deleting, overwriting, or renaming any existing file, show the change and wait for confirmation.
 - Commit per logical unit. A phase is done only when `npm run check` (typecheck + lint + test) is green and the work is committed.
 - Do not generate `*.diff` files; J reviews changes via git.
+- *NEVER* Automatically run git (commit, push or checkout) or npm (run dev, build or install) commands without confirmation.
 
 ## Environment
 

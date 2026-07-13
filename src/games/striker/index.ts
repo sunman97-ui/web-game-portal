@@ -11,7 +11,12 @@ import { createLoop } from '../../platform/helpers/loop';
 import { createPhysicsWorld, freePhysicsWorld, stepPhysics, resetShot, setBallState, setKeeperPosition } from './physics';
 import { createRenderer } from './render/renderer';
 import { createWorld, updateCameraAspect } from './render/world';
+import { createCrowd, type Crowd } from './render/crowd';
+import { createBallTrail, type BallTrail } from './render/ballTrail';
+import { createCameraShake } from './render/cameraShake';
 import { createUI } from './ui';
+import { loadModel as loadModelReal, type LoadedModel } from './render/assets';
+import PLAYER_GLB from './assets/player.glb?url';
 import {
   createMenuScene,
   createTrainingScene,
@@ -30,14 +35,15 @@ import {
   type GameScene,
 } from './scenes';
 import { confirmAim, moveAim, tickPowerMeter, confirmPower, computeShotVelocity } from './logic/shot';
-import { selectDiveZone, getKeeperTargetPosition, getShotZone, recordShot } from './logic/keeper';
-import { getDifficulty, KEEPER_DIVE_TIME_MS, BALL_RADIUS } from './logic/constants';
+import { selectDiveZone, getKeeperTargetPosition, getShotZone, recordShot, type KeeperZone } from './logic/keeper';
+import { getDifficulty, KEEPER_BASE_Y, KEEPER_DIVE_TIME_MS, DIVE_CLIP_TIMESCALE, BALL_RADIUS, PENALTY_DISTANCE, PLAYER_IDLE_POS, PLAYER_STRIKE_POS, CHARACTER_SCALE } from './logic/constants';
 import { recordGoal, recordStop, isMatchFinished, nextRound } from './logic/match';
 import { deserializeCareer, serializeCareer, tickCareer } from './logic/career';
 import type { ShotOutcome } from './physics';
 
 export type CreateRenderer = typeof createRenderer;
 export type CreatePhysics = typeof createPhysicsWorld;
+export type LoadModel = typeof loadModelReal;
 
 export interface RendererInstance {
   renderer: THREE.WebGLRenderer;
@@ -52,6 +58,54 @@ export type PhysicsInstance = Awaited<ReturnType<typeof createPhysicsWorld>>;
 export interface GameDependencies {
   createRenderer?: CreateRenderer;
   createPhysics?: CreatePhysics;
+  loadModel?: LoadModel;
+}
+
+/**
+ * Clip inventory contract (docs/striker-visuals-plan.md §3b). Every character GLB must
+ * carry all of these; a missing one is a failed export, not a runtime fallback case.
+ */
+const REQUIRED_CLIPS = ['Idle', 'RunKick', 'Celebrate', 'DiveL', 'DiveR'] as const;
+
+/**
+ * Throw if a loaded model is missing any clip the game wires up.
+ * A missing RunKick in particular leaves the deferred launch unreachable (it is gated on
+ * playerRunKickAction), which soft-locks every shot with no outcome and no error — fail here.
+ */
+function assertClipInventory(model: LoadedModel, role: string): void {
+  const present = new Set(model.animations.map((clip) => clip.name));
+  const missing = REQUIRED_CLIPS.filter((name) => !present.has(name));
+  if (missing.length > 0) {
+    throw new Error(
+      `striker: ${role} model is missing required animation clip(s): ${missing.join(', ')}. ` +
+        `Found: ${present.size > 0 ? [...present].join(', ') : '(none)'}.`
+    );
+  }
+}
+
+/**
+ * Release everything a loaded model owns: mixer bindings, skeleton bone textures, the
+ * loader-registered disposables, and its place in the scene graph.
+ *
+ * `mixer` is null when a model is released before its mixer exists (factory acquisition
+ * failure). uncacheRoot MUST be given the mixer's own root: the keeper's mixer is rooted on
+ * its container group, not on the GLB scene, and uncacheRoot matches on root.uuid — passing
+ * the wrong object makes it a silent no-op.
+ */
+function releaseModel(model: LoadedModel, mixer: THREE.AnimationMixer | null): void {
+  if (mixer) {
+    mixer.stopAllAction();
+    mixer.uncacheRoot(mixer.getRoot());
+  }
+  model.scene.traverse((obj) => {
+    if (obj instanceof THREE.SkinnedMesh) {
+      obj.skeleton.boneTexture?.dispose();
+    }
+  });
+  for (const disposable of model.disposables) {
+    disposable.dispose();
+  }
+  model.scene.parent?.remove(model.scene);
 }
 
 /**
@@ -65,6 +119,7 @@ export async function createStrikerGame(
   // Use real implementations by default
   const createRendererImpl = deps.createRenderer || createRenderer;
   const createPhysicsImpl = deps.createPhysics || createPhysicsWorld;
+  const loadModelImpl = deps.loadModel || loadModelReal;
 
   // === Create physics ===
   const physics = await createPhysicsImpl();
@@ -77,12 +132,171 @@ export async function createStrikerGame(
     eventQueue,
   } = physics;
 
-  // === Create renderer ===
-  const rendererInstance = createRendererImpl(ctx.container);
-  const { resize: resizeRenderer, render: renderFrame, dispose: disposeRenderer, forceContextLoss } = rendererInstance;
+  // === Resource acquisition ===
+  // Everything below is created before the factory returns, so the factory — not the shell —
+  // owns releasing it if acquisition throws: the stage only calls destroy() on an instance it
+  // actually received (src/shell/stage.ts), so a rejected factory would otherwise strand a
+  // WebGL context and a rapier world on every failed mount.
+  const acquired = await (async () => {
+    let renderer: RendererInstance | undefined;
+    let world3d: ReturnType<typeof createWorld> | undefined;
+    let player: LoadedModel | undefined;
+    let goalkeeper: LoadedModel | undefined;
+    let crowd: Crowd | undefined;
+    let ballTrail: BallTrail | undefined;
 
-  // === Create world ===
-  const { scene, camera, ball, keeper, disposables } = createWorld(ctx.container.clientWidth, ctx.container.clientHeight);
+    try {
+      // === Create renderer ===
+      renderer = createRendererImpl(ctx.container);
+
+      // === Create world ===
+      const maxAnisotropy = renderer.renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
+      world3d = createWorld(ctx.container.clientWidth, ctx.container.clientHeight, maxAnisotropy);
+
+      // === Crowd (M4): consumes the seat anchors createWorld()/buildStadium() already computed.
+      // Registered into world3d.disposables immediately so a later acquisition failure (e.g. a
+      // failed model load below) releases it via the existing disposables drain in the catch.
+      crowd = createCrowd(world3d.seatAnchors);
+      world3d.scene.add(crowd.mesh);
+      world3d.disposables.push(...crowd.disposables);
+
+      // === Ball trail (M5): pooled, added empty; start()/update()/clear() driven from the loop.
+      ballTrail = createBallTrail();
+      world3d.scene.add(ballTrail.mesh);
+      world3d.disposables.push(...ballTrail.disposables);
+
+      // === Load two rigged characters (both use player.glb; differentiated by kit colour) ===
+      player = await loadModelImpl(PLAYER_GLB);
+      goalkeeper = await loadModelImpl(PLAYER_GLB);
+
+      // Both models come from the same GLB today, so the second check is redundant — assert it
+      // anyway: a future split keeper GLB (or a per-mount loader cache) must not silently lose
+      // coverage.
+      assertClipInventory(player, 'player');
+      assertClipInventory(goalkeeper, 'keeper');
+
+      return { renderer, world3d, player, goalkeeper, crowd, ballTrail };
+    } catch (error) {
+      // Release in reverse acquisition order, then rethrow unchanged so the shell's error panel
+      // still fires. No mixers exist at this point — pass null explicitly rather than assume it.
+      for (const model of [goalkeeper, player]) {
+        if (model) releaseModel(model, null);
+      }
+      if (world3d) {
+        for (const disposable of world3d.disposables) {
+          disposable.dispose();
+        }
+      }
+      if (renderer) {
+        // Dispose after the world disposables so GL-backed resources go while the context lives.
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
+      freePhysicsWorld(world);
+      throw error;
+    }
+  })();
+
+  const rendererInstance = acquired.renderer;
+  const sceneWorld = acquired.world3d;
+  const playerModel: LoadedModel = acquired.player;
+  const keeperModel: LoadedModel = acquired.goalkeeper;
+  const crowd = acquired.crowd;
+  const ballTrail = acquired.ballTrail;
+  const cameraShake = createCameraShake();
+
+  const { resize: resizeRenderer, render: renderFrame, dispose: disposeRenderer, forceContextLoss } = rendererInstance;
+  const { scene, camera, ball, netRipple } = sceneWorld;
+  const worldDisposables = sceneWorld.disposables;
+  const worldPlayer = sceneWorld.player;
+  let keeper = sceneWorld.keeper;
+
+  // Remove placeholder groups from world
+  scene.remove(worldPlayer);
+  scene.remove(keeper);
+
+  // --- Player setup ---
+  playerModel.scene.scale.setScalar(CHARACTER_SCALE);
+  playerModel.scene.position.set(PLAYER_IDLE_POS.x, PLAYER_IDLE_POS.y, PLAYER_IDLE_POS.z);
+  const yaw = Math.atan2(0 - PLAYER_IDLE_POS.x, 0 - PLAYER_IDLE_POS.z);
+  playerModel.scene.rotation.set(0, yaw, 0);
+  setKitColor(playerModel.scene, 0xff6b00);
+  setFrustumCulled(playerModel.scene);
+  scene.add(playerModel.scene);
+
+  // --- Keeper setup (replaces placeholder) ---
+  keeperModel.scene.scale.setScalar(CHARACTER_SCALE);
+  const keeperContainer = new THREE.Group();
+  keeperModel.scene.position.set(0, -1, 0); // GLB origin is at the feet; -1 brings feet to container-local y=0
+  keeperContainer.add(keeperModel.scene);
+  keeperContainer.position.set(0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
+  keeperContainer.rotation.set(0, 0, 0);
+  keeper = keeperContainer;
+  setKitColor(keeperModel.scene, 0x0066cc);
+  setFrustumCulled(keeperModel.scene);
+  scene.add(keeper);
+
+  // === Animation mixers (one per character for independent skeletons) ===
+  const playerMixer = new THREE.AnimationMixer(playerModel.scene);
+  const keeperMixer = new THREE.AnimationMixer(keeper);
+
+  // Track current player animation actions for crossfading
+  let playerCurrentAction: THREE.AnimationAction | null = null;
+  let playerIdleAction: THREE.AnimationAction | null = null;
+  let playerRunKickAction: THREE.AnimationAction | null = null;
+  let playerCelebrateAction: THREE.AnimationAction | null = null;
+
+  // Initialize animation actions (build them all upfront for crossfading)
+  const idleClip = playerModel.animations.find(a => a.name === 'Idle');
+  const runKickClip = playerModel.animations.find(a => a.name === 'RunKick');
+  const celebrateClip = playerModel.animations.find(a => a.name === 'Celebrate');
+
+  // Boot-to-ball contact frame in RunKick.glb: frame 14 of 40 @ 30 fps (Blender provenance:
+  // one-stride Mixamo retarget, flattened root; see docs/striker-visuals-plan.md §3b).
+  const RUNKICK_CONTACT_SEC = 14 / 30;
+
+  if (idleClip) {
+    playerIdleAction = playerMixer.clipAction(idleClip);
+    playerIdleAction.loop = THREE.LoopRepeat;
+    playerIdleAction.play();
+    playerCurrentAction = playerIdleAction;
+  }
+  if (runKickClip) {
+    playerRunKickAction = playerMixer.clipAction(runKickClip);
+    playerRunKickAction.loop = THREE.LoopOnce;
+  }
+  if (celebrateClip) {
+    playerCelebrateAction = playerMixer.clipAction(celebrateClip);
+    playerCelebrateAction.loop = THREE.LoopOnce;
+  }
+
+  // Keeper animations: Idle loops at rest; DiveL/DiveR crossfade in when the dive tween starts.
+  let keeperCurrentAction: THREE.AnimationAction | null = null;
+  let keeperIdleAction: THREE.AnimationAction | null = null;
+  let keeperDiveLAction: THREE.AnimationAction | null = null;
+  let keeperDiveRAction: THREE.AnimationAction | null = null;
+  let keeperCentreDiveToggle = false;
+
+  const keeperIdleClip = keeperModel.animations.find(a => a.name === 'Idle') ?? keeperModel.animations[0];
+  const keeperDiveLClip = keeperModel.animations.find(a => a.name === 'DiveL');
+  const keeperDiveRClip = keeperModel.animations.find(a => a.name === 'DiveR');
+
+  if (keeperIdleClip) {
+    keeperIdleAction = keeperMixer.clipAction(keeperIdleClip);
+    keeperIdleAction.loop = THREE.LoopRepeat;
+    keeperIdleAction.play();
+    keeperCurrentAction = keeperIdleAction;
+  }
+  if (keeperDiveLClip) {
+    keeperDiveLAction = keeperMixer.clipAction(keeperDiveLClip);
+    keeperDiveLAction.loop = THREE.LoopOnce;
+    keeperDiveLAction.timeScale = DIVE_CLIP_TIMESCALE;
+  }
+  if (keeperDiveRClip) {
+    keeperDiveRAction = keeperMixer.clipAction(keeperDiveRClip);
+    keeperDiveRAction.loop = THREE.LoopOnce;
+    keeperDiveRAction.timeScale = DIVE_CLIP_TIMESCALE;
+  }
 
   // === Create UI ===
   const ui = createUI(ctx.container);
@@ -103,9 +317,29 @@ export async function createStrikerGame(
   const keeperDive: KeeperDiveState = {
     active: false,
     startTime: 0,
-    startPos: { x: 0, y: 1, z: -11 },
-    targetPos: { x: 0, y: 1, z: -11 },
+    startPos: { x: 0, y: KEEPER_BASE_Y, z: -PENALTY_DISTANCE },
+    targetPos: { x: 0, y: KEEPER_BASE_Y, z: -PENALTY_DISTANCE },
   };
+
+  // === Deferred launch state (M2b root motion) ===
+  // strikeTheBall() computes the shot but does not fire it; the ball/keeper-dive launch
+  // is deferred until RunKick reaches boot contact (RUNKICK_CONTACT_SEC).
+  interface PendingLaunch {
+    vx: number;
+    vy: number;
+    vz: number;
+    keeperTargetX: number;
+    keeperTargetY: number;
+    diveZone: KeeperZone;
+  }
+  let pendingLaunch: PendingLaunch | null = null;
+
+  // True only from the instant the deferred launch actually fires until the next shot resets it.
+  // pendingLaunch === null alone is ambiguous (it's also null before any strike this shot);
+  // this flag makes "has the ball actually launched" an explicit, unambiguous signal for the
+  // outcome-detection gate below (regression: the settle detector otherwise resolves 'miss'
+  // on the still-stationary ball during the pre-launch run-up window).
+  let ballLaunched = false;
 
   // === Outcome display state ===
   let outcomeShowTime: number | null = null;
@@ -130,13 +364,37 @@ export async function createStrikerGame(
     }
 
     ui.hideOutcome();
+    ui.hideAimReticle();
+    ui.hidePowerMeter();
+    ballTrail.clear();
     resetShot(world, physicsState, ballBodyHandle);
+    pendingLaunch = null;
+    ballLaunched = false;
+
+    // === Reset player animation + root-motion position back to Idle ===
+    if (playerCurrentAction && playerIdleAction && playerCurrentAction !== playerIdleAction) {
+      playerIdleAction.reset();
+      playerIdleAction.setEffectiveWeight(1);
+      playerIdleAction.play();
+      playerCurrentAction.crossFadeTo(playerIdleAction, 0.15, false);
+      playerCurrentAction = playerIdleAction;
+    }
+    playerModel.scene.position.set(PLAYER_IDLE_POS.x, PLAYER_IDLE_POS.y, PLAYER_IDLE_POS.z);
 
     // Reset keeper position
     keeperDive.active = false;
-    keeper.position.set(0, 1, -11);
+    keeper.position.set(0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
     keeper.rotation.set(0, 0, 0);
-    setKeeperPosition(world, keeperBodyHandle, 0, 1, -11);
+    setKeeperPosition(world, keeperBodyHandle, 0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
+
+    // Reset keeper animation back to Idle (in case mid-dive)
+    if (keeperCurrentAction && keeperIdleAction && keeperCurrentAction !== keeperIdleAction) {
+      keeperIdleAction.reset();
+      keeperIdleAction.setEffectiveWeight(1);
+      keeperIdleAction.play();
+      keeperCurrentAction.crossFadeTo(keeperIdleAction, 0.15, false);
+      keeperCurrentAction = keeperIdleAction;
+    }
 
     // Select keeper dive zone
     if (currentScene.type === 'training') {
@@ -156,6 +414,9 @@ export async function createStrikerGame(
   function handleOutcome(outcome: ShotOutcome): void {
     if (!outcome || currentScene.type !== 'training' && currentScene.type !== 'match') return;
 
+    // Flight is over for every outcome (goal/save/miss/post), not just goals.
+    ballTrail.clear();
+
     // Record in game state
     if (currentScene.type === 'training') {
       currentScene = trainingRecordOutcome(currentScene, outcome);
@@ -172,6 +433,19 @@ export async function createStrikerGame(
       ui.updateMatchHUD(currentScene.matchState.round, currentScene.matchState.playerGoals, currentScene.matchState.stops);
     }
 
+    // === Crossfade player animation: RunKick → Celebrate (if goal) ===
+    if (outcome === 'goal' && playerCurrentAction && playerCelebrateAction) {
+      playerCelebrateAction.reset();
+      playerCelebrateAction.clampWhenFinished = true; // Play once and hold
+      playerCelebrateAction.setEffectiveWeight(1);
+      playerCelebrateAction.play();
+      playerCurrentAction.crossFadeTo(playerCelebrateAction, 0.15, false);
+      playerCurrentAction = playerCelebrateAction;
+      crowd.triggerGoalReaction();
+      netRipple.trigger(physicsState.ball.position.x, physicsState.ball.position.y);
+      cameraShake.trigger();
+    }
+
     ui.showOutcome(outcome);
     outcomeShowTime = 0;
   }
@@ -185,18 +459,30 @@ export async function createStrikerGame(
     if (!shotFlow) return;
 
     const { vx, vy, vz, effectiveAimX, aimHeight } = computeShotVelocity(shotFlow.shotState);
-    setBallState(world, ballBodyHandle, 0, BALL_RADIUS, 0, vx, vy, vz);
 
     // Record shot in keeper history so difficulty adaptation learns the player's pattern
     const zone = getShotZone(effectiveAimX, aimHeight);
     shotFlow.keeperState = recordShot(shotFlow.keeperState, zone);
 
-    // Start keeper dive animation
+    // === Crossfade player animation: Idle → RunKick ===
+    if (playerCurrentAction && playerRunKickAction) {
+      playerRunKickAction.reset();
+      playerRunKickAction.clampWhenFinished = true; // Freeze on final frame (follow-through) after the clip plays out
+      playerRunKickAction.setEffectiveWeight(1);
+      playerRunKickAction.play();
+      playerCurrentAction.crossFadeTo(playerRunKickAction, 0.15, false);
+      playerCurrentAction = playerRunKickAction;
+    }
+
+    // === Defer ball launch + keeper dive until boot contact (RUNKICK_CONTACT_SEC) ===
+    // (approved gameplay-timing exception to the physics-frozen rule — see M2 addendum)
     const keeperTarget = getKeeperTargetPosition(shotFlow.keeperState.diveZone!);
-    keeperDive.active = true;
-    keeperDive.startTime = 0;
-    keeperDive.startPos = { x: 0, y: 1, z: -11 };
-    keeperDive.targetPos = { x: keeperTarget.x, y: keeperTarget.y, z: -11 };
+    pendingLaunch = {
+      vx, vy, vz,
+      keeperTargetX: keeperTarget.x,
+      keeperTargetY: keeperTarget.y,
+      diveZone: shotFlow.keeperState.diveZone!,
+    };
   }
 
   // === Helper: Transition to menu ===
@@ -204,12 +490,37 @@ export async function createStrikerGame(
     ui.hideMenuButtons();
     ui.hideMatchHUD();
     ui.hideResultsScreen();
+    ui.hideOutcome();
+    ui.hideAimReticle();
+    ui.hidePowerMeter();
+    outcomeShowTime = null;
+
+    // Reset player animation + root-motion position back to Idle (in case mid-RunKick/Celebrate)
+    pendingLaunch = null;
+    ballLaunched = false;
+    ballTrail.clear();
+    if (playerCurrentAction && playerIdleAction && playerCurrentAction !== playerIdleAction) {
+      playerIdleAction.reset();
+      playerIdleAction.setEffectiveWeight(1);
+      playerIdleAction.play();
+      playerCurrentAction.crossFadeTo(playerIdleAction, 0.15, false);
+      playerCurrentAction = playerIdleAction;
+    }
+    playerModel.scene.position.set(PLAYER_IDLE_POS.x, PLAYER_IDLE_POS.y, PLAYER_IDLE_POS.z);
 
     // Reset keeper (in case mid-dive when transitioning)
     keeperDive.active = false;
-    keeper.position.set(0, 1, -11);
+    keeper.position.set(0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
     keeper.rotation.set(0, 0, 0);
-    setKeeperPosition(world, keeperBodyHandle, 0, 1, -11);
+    setKeeperPosition(world, keeperBodyHandle, 0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
+
+    if (keeperCurrentAction && keeperIdleAction && keeperCurrentAction !== keeperIdleAction) {
+      keeperIdleAction.reset();
+      keeperIdleAction.setEffectiveWeight(1);
+      keeperIdleAction.play();
+      keeperCurrentAction.crossFadeTo(keeperIdleAction, 0.15, false);
+      keeperCurrentAction = keeperIdleAction;
+    }
 
     currentScene = createMenuScene();
     showMenuUI();
@@ -236,6 +547,28 @@ export async function createStrikerGame(
         ctx.requestExit();
       }
     );
+  }
+
+  // === 3D helpers ===
+  function setKitColor(root: THREE.Object3D, color: number): void {
+    root.traverse(obj => {
+      if (obj instanceof THREE.Mesh) {
+        const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of materials) {
+          if ('color' in mat && mat.name === 'Shirt') {
+            (mat as THREE.MeshStandardMaterial).color.setHex(color);
+          }
+        }
+      }
+    });
+  }
+
+  function setFrustumCulled(root: THREE.Object3D): void {
+    root.traverse(obj => {
+      if (obj instanceof THREE.SkinnedMesh) {
+        obj.frustumCulled = false;
+      }
+    });
   }
 
   // === Create loop ===
@@ -275,19 +608,8 @@ export async function createStrikerGame(
 
       keeper.position.set(x, y, z);
 
-      // Body tilt for left/right zones (visual-only; collider only tracks x/y position)
-      // IMPORTANT: Camera looks down −z, so POSITIVE rotation.z tips the head toward −x (left).
-      // Left dives: +progress * 1.2; right dives: −progress * 1.2. This makes hands lead the dive.
-      // (Do not "fix" the sign convention — it was deliberately set this way in M3.)
-      if (diveZone) {
-        if (diveZone.includes('left')) {
-          keeper.rotation.z = progress * 1.2; // positive = tilt toward −x (left side)
-        } else if (diveZone.includes('right')) {
-          keeper.rotation.z = -progress * 1.2; // negative = tilt toward +x (right side)
-        } else {
-          keeper.rotation.z = 0;
-        }
-      }
+      // Body attitude during the dive now comes from the DiveL/DiveR clip itself (M2c);
+      // the procedural rotation.z tilt is retired — see docs/striker-visuals-plan.md M2c addendum.
 
       setKeeperPosition(world, keeperBodyHandle, x, y, z);
 
@@ -357,9 +679,14 @@ export async function createStrikerGame(
     while (accumulatedTime >= PHYSICS_STEP) {
       const { outcome } = stepPhysics(world, physicsState, ballBodyHandle, entityMap, eventQueue);
 
-      // Detect outcome during striking
+      // Detect outcome during striking — gated on the ball having actually launched, since the
+      // ball sits stationary at the penalty spot throughout aim/power/run-up, and the settle
+      // detector (SETTLE_SPEED × SETTLE_STEPS ≈ 0.5s) would otherwise resolve a false 'miss'
+      // before the deferred launch fires. pendingLaunch === null is checked too since it's the
+      // signal that no *new* launch is still in flight-pending (ballLaunched alone would stay
+      // true across the whole shot once set, so both together bound the "truly in flight" window).
       if (outcome && (currentScene.type === 'training' || currentScene.type === 'match') &&
-          currentScene.shotFlow.state === 'striking') {
+          currentScene.shotFlow.state === 'striking' && pendingLaunch === null && ballLaunched) {
         handleOutcome(outcome);
       }
 
@@ -369,6 +696,64 @@ export async function createStrikerGame(
     // === Update ball position in scene ===
     const ballPos = physicsState.ball.position;
     ball.position.set(ballPos.x, ballPos.y, ballPos.z);
+    ballTrail.update(ballPos);
+
+    // === Update animation mixers (player + keeper, independent skeletons) ===
+    playerMixer.update(deltaMs / 1000);
+    keeperMixer.update(deltaMs / 1000);
+    crowd.update(deltaMs / 1000);
+    netRipple.update(deltaMs / 1000);
+    cameraShake.update(deltaMs / 1000, camera);
+
+    // === Root motion: RunKick lerps the player from idle to strike position ===
+    // (approved gameplay-timing exception to the physics-frozen rule — M2 addendum, M2b revision)
+    // Trigger is boot contact (RUNKICK_CONTACT_SEC), not clip end: progress — and the launch it
+    // gates — reaches 1 at frame 14/30, then the clip keeps playing to frame 40 (follow-through)
+    // with the position lerp already clamped at PLAYER_STRIKE_POS.
+    if (pendingLaunch && playerRunKickAction) {
+      const progress = Math.min(playerRunKickAction.time / RUNKICK_CONTACT_SEC, 1);
+      const eased = progress * progress; // ease-in
+
+      playerModel.scene.position.set(
+        PLAYER_IDLE_POS.x + (PLAYER_STRIKE_POS.x - PLAYER_IDLE_POS.x) * eased,
+        PLAYER_IDLE_POS.y + (PLAYER_STRIKE_POS.y - PLAYER_IDLE_POS.y) * eased,
+        PLAYER_IDLE_POS.z + (PLAYER_STRIKE_POS.z - PLAYER_IDLE_POS.z) * eased
+      );
+
+      // Boot contact reached: fire the deferred ball launch + keeper dive together.
+      // The shot timeout counter starts here, at actual launch, not at power-lock.
+      if (progress >= 1) {
+        setBallState(world, ballBodyHandle, 0, BALL_RADIUS, 0, pendingLaunch.vx, pendingLaunch.vy, pendingLaunch.vz);
+        physicsState.stepsSinceStrike = 0;
+        ballTrail.start();
+
+        keeperDive.active = true;
+        keeperDive.startTime = 0;
+        keeperDive.startPos = { x: 0, y: KEEPER_BASE_Y, z: -PENALTY_DISTANCE };
+        keeperDive.targetPos = { x: pendingLaunch.keeperTargetX, y: pendingLaunch.keeperTargetY, z: -PENALTY_DISTANCE };
+
+        // === Crossfade keeper Idle → DiveL/DiveR, chosen from the dive zone ===
+        // Centre zones have no dedicated clip yet; alternate L/R (see M2c addendum).
+        const isLeftZone = pendingLaunch.diveZone.includes('left');
+        const isRightZone = pendingLaunch.diveZone.includes('right');
+        let diveAction = isLeftZone ? keeperDiveLAction : isRightZone ? keeperDiveRAction : null;
+        if (!diveAction && !isLeftZone && !isRightZone) {
+          diveAction = keeperCentreDiveToggle ? keeperDiveRAction : keeperDiveLAction;
+          keeperCentreDiveToggle = !keeperCentreDiveToggle;
+        }
+        if (diveAction && keeperCurrentAction) {
+          diveAction.reset();
+          diveAction.clampWhenFinished = true;
+          diveAction.setEffectiveWeight(1);
+          diveAction.play();
+          keeperCurrentAction.crossFadeTo(diveAction, 0.1, false);
+          keeperCurrentAction = diveAction;
+        }
+
+        pendingLaunch = null;
+        ballLaunched = true;
+      }
+    }
 
     // === Render ===
     renderFrame(scene, camera);
@@ -423,6 +808,7 @@ export async function createStrikerGame(
         } else if (currentScene.type === 'match') {
           currentScene = matchEnterPowerStage(currentScene);
         }
+        ui.hideAimReticle();
         inputState.powerKeyDown = true;
       } else if (currentScene.shotFlow.state === 'powering') {
         // Lock power, strike
@@ -432,6 +818,7 @@ export async function createStrikerGame(
         } else if (currentScene.type === 'match') {
           currentScene = matchBeginStrike(currentScene);
         }
+        ui.hidePowerMeter();
         strikeTheBall();
         inputState.powerKeyDown = false;
       }
@@ -481,24 +868,18 @@ export async function createStrikerGame(
         audioUnsubscribe();
       }
 
-      // 3. Traverse Three scene and dispose geometry/material/texture
-      scene.traverse((obj: THREE.Object3D) => {
-        if (obj instanceof THREE.Mesh) {
-          const mesh = obj as THREE.Mesh;
-          if (mesh.geometry) {
-            mesh.geometry.dispose();
-          }
-          if (mesh.material) {
-            const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            for (const material of materials) {
-              material.dispose();
-            }
-          }
-        }
-      });
+      // 2.5. Release loaded models (player + keeper): mixer bindings, bone textures,
+      //      loader-registered disposables, scene-graph detach.
+      releaseModel(playerModel, playerMixer);
+      releaseModel(keeperModel, keeperMixer);
+      scene.remove(keeper);
 
-      // Also dispose from the registered disposables list
-      for (const disposable of disposables) {
+      // 3. Dispose every scene resource via the single world-disposables registry: it already
+      // contains a full generic Mesh-traverse sweep (built in render/world.ts, after every mesh
+      // was added to the scene) plus the non-Mesh resources that sweep can't reach (pitch
+      // texture, net LineSegments, directional light's shadow map). A second traverse here would
+      // be pure duplication, not a safety net — see the note in render/world.ts.
+      for (const disposable of worldDisposables) {
         disposable.dispose();
       }
 

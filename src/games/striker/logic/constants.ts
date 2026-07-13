@@ -33,10 +33,15 @@ export const POWER_METER_PERIOD_MS = 1200; // full 0→100→0 cycle
 export const AIM_RETICLE_SPEED = 3.2; // m/s across goal mouth
 
 // Keeper
+export const KEEPER_BASE_Y = 1; // standing/base height above the pitch
 export const KEEPER_DIVE_TIME_MS = 450; // time from strike to full extension
 export const KEEPER_REACH = 2.0; // horizontal distance from goal centre (left/right)
 export const KEEPER_DIVE_Y_LOW = 0.5; // absolute height above pitch for low dives
 export const KEEPER_DIVE_Y_HIGH = 1.9; // absolute height above pitch for high dives
+
+// DiveL/DiveR clips are authored at 30fps with the extension pose at frame 16 (~0.53s);
+// scale playback so that pose lands exactly when the collider tween (KEEPER_DIVE_TIME_MS) completes.
+export const DIVE_CLIP_TIMESCALE = 1.19; // ≈ 0.53 / (KEEPER_DIVE_TIME_MS / 1000)
 
 // Ball settling (at rest detection)
 export const SETTLE_SPEED = 0.05; // m/s threshold
@@ -64,5 +69,17 @@ export function getKeeperCorrectZoneWeight(difficulty: number): number {
 
 // Camera position (behind the ball, looking at goal)
 export const CAMERA_POSITION = { x: 0, y: 2.2, z: 4.5 };
-export const CAMERA_TARGET = { x: 0, y: 1.2, z: -11 };
+export const CAMERA_TARGET = { x: 0, y: 1.2, z: -PENALTY_DISTANCE };
 export const CAMERA_FOV = 55; // degrees
+
+// Player idle position (off the camera→keeper sightline). ~0.8 m travel to PLAYER_STRIKE_POS,
+// sized for RunKick's single stride (a longer gap skates the feet) — tunable, J adjusts at playtest.
+export const PLAYER_IDLE_POS = { x: -0.63, y: 0, z: 1.0 };
+
+// Player strike position — root-motion end point during RunKick (just behind/beside the ball)
+export const PLAYER_STRIKE_POS = { x: -0.25, y: 0, z: 0.3 };
+
+// Character scale — measured via the real GLTFLoader + MeshoptDecoder pipeline
+// (Box3 on the decoded scene, not the raw quantized accessor ints): height ≈ 3.29 m.
+// Scaled down to ~1.74 m.
+export const CHARACTER_SCALE = 0.53;

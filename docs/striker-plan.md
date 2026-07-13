@@ -1,6 +1,7 @@
 # Striker — Implementation Guide (Phase 6 vertical slice)
 
 **Document steps completed:** 2026-07-08
+**Phase 8a outcome (2026-07-13):** the procedural visuals this guide specified were replaced by the full visual upgrade — rigged characters, stadium, crowd, juice — per `docs/striker-visuals-plan.md` (M0–M5 all passed). Gameplay/physics from this guide unchanged apart from the deferred-launch timing exception and a value-identical constants substitution, both recorded there.
 
 **Audience:** the implementing agent (Claude Code session). Follow this document exactly. Where this document and your own judgement conflict, this document wins; if it seems wrong, STOP and flag it to J instead of improvising.
 

@@ -10,6 +10,7 @@ import {
   GOAL_HEIGHT,
   GOAL_WIDTH,
   GRAVITY_Y,
+  KEEPER_BASE_Y,
   PENALTY_DISTANCE,
   PITCH_HALF_X,
   PITCH_HALF_Z,
@@ -116,7 +117,7 @@ export async function createPhysicsWorld(): Promise<{
   entityMap.set(crossbarCollider.handle, 'frame');
 
   // === Keeper (kinematic) ===
-  const keeperRigidBodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 1, -PENALTY_DISTANCE);
+  const keeperRigidBodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
   const keeperBody = world.createRigidBody(keeperRigidBodyDesc);
   const keeperColliderDesc = RAPIER.ColliderDesc.cuboid(0.4, 0.9, 0.3);
   const keeperCollider = world.createCollider(keeperColliderDesc, keeperBody);
@@ -136,7 +137,7 @@ export async function createPhysicsWorld(): Promise<{
 
   const state: PhysicsState = {
     ball: { position: { x: 0, y: BALL_RADIUS, z: 0 }, velocity: { x: 0, y: 0, z: 0 } },
-    keeper: { position: { x: 0, y: 1, z: -PENALTY_DISTANCE } },
+    keeper: { position: { x: 0, y: KEEPER_BASE_Y, z: -PENALTY_DISTANCE } },
     ballSettlingTime: 0,
     hitWoodwork: false,
     keeperTouchedBall: false,

@@ -28,7 +28,9 @@ export interface UIManager {
 
   // Shot HUD
   updateAimReticle(aimX: number): void;
+  hideAimReticle(): void;
   updatePowerMeter(power: number): void;
+  hidePowerMeter(): void;
   showOutcome(outcome: 'goal' | 'save' | 'miss' | 'post'): void;
   hideOutcome(): void;
 
@@ -241,15 +243,23 @@ export function createUI(container: HTMLElement): UIManager {
     },
 
     updateAimReticle(aimX: number) {
-      const goalWidthPixels = window.innerWidth * 0.5;
+      const goalWidthPixels = container.clientWidth * 0.5;
       const pixelOffset = (aimX / GOAL_WIDTH) * goalWidthPixels;
       aimReticle.style.transform = `translateX(calc(-50% + ${pixelOffset}px))`;
       aimReticle.style.display = 'block';
     },
 
+    hideAimReticle() {
+      aimReticle.style.display = 'none';
+    },
+
     updatePowerMeter(power: number) {
       powerMeterFill.style.width = `${Math.max(0, Math.min(100, power))}%`;
       powerMeterContainer.style.display = 'block';
+    },
+
+    hidePowerMeter() {
+      powerMeterContainer.style.display = 'none';
     },
 
     showOutcome(outcome: string) {
