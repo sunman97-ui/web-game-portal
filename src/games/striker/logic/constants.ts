@@ -83,3 +83,22 @@ export const PLAYER_STRIKE_POS = { x: -0.25, y: 0, z: 0.3 };
 // (Box3 on the decoded scene, not the raw quantized accessor ints): height ≈ 3.29 m.
 // Scaled down to ~1.74 m.
 export const CHARACTER_SCALE = 0.53;
+
+// Audio — SFX volume levels (gain node values, 0–1)
+export const SFX_WHISTLE_GAIN = 0.12;
+export const SFX_KICK_GAIN = 0.18;
+export const SFX_KICK_CRACK_GAIN = 0.10;
+export const SFX_GOAL_GAIN = 0.20;
+export const SFX_SAVE_GAIN = 0.14;
+export const SFX_SAVE_CRACK_GAIN = 0.08;
+export const SFX_MISS_GAIN = 0.15;
+export const SFX_WOODWORK_GAIN = 0.18;
+export const SFX_WOODWORK_RING_GAIN = 0.10;
+export const SFX_WOODWORK_THUD_GAIN = 0.12;
+
+// Audio — radio
+export const RADIO_VOLUME = 0.35;
+export const RADIO_FETCH_TIMEOUT_MS = 5000;
+export const RADIO_STATION_TAG = 'jazz';
+export const RADIO_STATION_CODEC = 'mp3';
+export const RADIO_STATION_LIMIT = 5;
