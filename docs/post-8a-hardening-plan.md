@@ -8,9 +8,9 @@
 
 ## 0. Hard constraints (the blast radius)
 
-1. **Permitted scope:** `src/platform/`, `src/shell/overlay.ts`, `src/shell/stage.ts`, `src/games/*/` (only the files named in §2), `tests/`. No refactoring beyond the named fixes — in particular, do NOT take this branch as license for the platform-extraction work rejected in `docs/phase-7-assessment.md`.
+1. **Permitted scope:** `src/platform/`, `src/shell/overlay.ts`, `src/shell/stage.ts`, `src/games/*/` (only the files named in §2, including `src/games/striker/audio.ts` — added 2026-07-13, see §5), `tests/`. No refactoring beyond the named fixes — in particular, do NOT take this branch as license for the platform-extraction work rejected in `docs/phase-7-assessment.md`.
 2. **Frozen systems:** striker physics (`physics.ts`) and match/career *rules* stay byte-identical; the career fix (§2 H5) touches deserialization guards only. Contract-v1 (`src/platform/game-api.ts`) untouched.
-3. **Budget:** no bundle-size impact expected; confirm striker chunk unchanged (±1 kB) at the gate.
+3. **Budget:** no bundle-size impact expected; confirm striker chunk unchanged (±1 kB) at the gate — baseline is current `main` (post-Phase-8b, which already added ~354 lines of `audio.ts`), not the pre-8b figure this doc was originally written against.
 4. **Lifecycle:** cleanup extends, never shrinks. No new disposables expected; the loop guard (H3) must not change `stop()`/`destroy()` semantics.
 5. **No autonomous asset/binary fetching.** (None expected this phase.)
 6. **Human-only facts:** none expected; if any licensing question surfaces, STOP for J.
@@ -20,24 +20,27 @@
 - **Pause blocks ALL input.** Not a per-game fix by default: the root cause is `src/shell/overlay.ts` (capture handler passes through all keys except Escape/Tab, contradicting its own comment at line 159). Fix there first; per-game gating only where the shell-level fix cannot reach (see §2 M1).
 - **Striker power is two presses** (confirm aim → lock power). The fix is the `event.repeat` guard + correcting the manifest's "Space (hold) power" wording — NOT a hold-and-release rebuild.
 - **Vertical (high/low) aiming is deferred to Phase 8** as a feature. The dormant `aimHeight`/keeper high-low learning is by design until then — do not "fix" it here (see §4b).
+- **Pause also stops ambient audio (J-decided 2026-07-13, added post-merge — see §5).** Phase 8b's radio (`audio.ts`) keeps playing under the pause overlay today because `pause()` (`index.ts`) only calls `loop.stop()`. Add a hook so pausing/resuming striker also stops/restarts the radio — not a separate mute state, and not routed through `AudioBus.muted` (that stays the global, user-controlled mute).
 - No new npm dependencies.
 
 ## 2. Milestones — STOP at each checkpoint
 
 **M0 — Verify the audit's contested claims (no fixes).** The audit asserted, without tracing the DOM, that Minesweeper board clicks process while paused. The pause menu is a full backdrop modal (Phase 4), so this is likely false. Deliverable: a short findings note — (a) does any pointer event reach a game while the overlay is open (test Minesweeper + Breakout's pointer controls); (b) confirm the keyboard leak (Space reaching fishing's `tapReel`) and the focused-Resume-button interaction (Space both reels AND resumes); (c) reproduce the striker Space-repeat lock. This sets M1's exact scope.
 *Checkpoint M0: J reviews the note. No commit unless the note is a docs file.*
+*✅ 2026-07-13 — J manually verified all four scenarios in-browser; findings logged in §5. (a)/(d) confirmed as predicted; (b) leak confirmed but via a different mechanism than assumed (no scope change); (c) H4 re-confirmed live. M1 proceeds as scoped, unchanged.*
 
 **M1 — Shell/platform fixes.** Per M0's findings:
 - `overlay.ts`: capture-phase handler swallows ALL keydown (preventDefault + stopPropagation) except Tab-trap handling; Escape resumes as today. Make the code match its comment. (Audit H2 → root cause of H1.)
 - `platform/helpers/loop.ts:21-27`: guard `tick()` so a throwing frame doesn't leave `running === true` with a dead RAF chain (audit H3). Surface the error (rethrow after cleanup or error hook) — do not swallow it silently. `stop()`/`start()` semantics unchanged; extend `tests/lifecycle.test.ts`.
 - `shell/stage.ts:171`: debounce the window-resize fan-out (~100 ms trailing) (audit Medium).
+- `audio.ts`/`index.ts` (added 2026-07-13, see §5): `pause()` stops the radio, `resume()` restarts it — mirror `transitionToMenu()`'s existing `sfx.stopRadio()` pattern, or add a dedicated pause hook if resuming mid-track is preferred; decide at M1 based on what feels right in playtest. SFX one-shots need no change — once this milestone's overlay fix lands, no keydown can reach the game while paused, so they can't fire.
 - Per-game input gates ONLY if M0 found leaks the overlay fix can't close.
 *Checkpoint M1: check green + J manually verifies pause in all five games (keys and clicks dead while paused, resume clean). Commit.*
 
 **M2 — Striker fixes.**
-- `index.ts:761-787`: `if (event.repeat) return;` on the Space/Enter handler (audit H4); update `manifest.ts` controls wording to the two-press reality.
+- `index.ts:818-844` (shifted from the original audit's `761-787` by Phase 8b's audio wiring — re-verified 2026-07-13, same handler, same missing guard): `if (event.repeat) return;` on the Space/Enter handler (audit H4); update `manifest.ts` controls wording to the two-press reality. Note: without this guard, holding Space now also spams `sfx.kick()`/`sfx.whistle()` on every repeat — audibly obvious since Phase 8b, reinforcing this is still live.
 - `logic/career.ts:70-92`: `Number.isFinite()` guards on `matchesPlayed`/`wins`/`goalsScored`/`streak` (audit H5 — note the audit overstated this: NaN `rating` is already rejected by its range check; the counters are the real hole). Unit tests: NaN and Infinity inputs → fresh/clamped values, never persisted back.
-- Dead-code sweep: `keeper.rotation` defensive resets (`index.ts:367,483` — procedural tilt retired at M2c) and the unread `inputState` remnants (`index.ts:338,774,784`).
+- Dead-code sweep: `keeper.rotation` defensive resets (`index.ts:395,533` — shifted from `367,483`; procedural tilt retired at M2c, still write-only, re-verified 2026-07-13) and the unread `inputState.powerKeyDown` (`index.ts:359,833,844` — shifted from `338,774,784`; `aimDirection` IS read at `index.ts:601` and is not dead, only `powerKeyDown` is write-only).
 *Checkpoint M2: check green + J plays a full match (power feel unchanged apart from hold no longer mis-firing). Commit.*
 
 **M3 — Small-game + template fixes, then gate.**
@@ -70,7 +73,37 @@ Per `docs/templates/spec-template.md` §3: check result run last; budget confirm
 
 ## 5. Deferred findings & approved exceptions (living, dated)
 
-- *(empty — entries added here with date + target if anything out-of-scope surfaces mid-phase)*
+- **2026-07-13 — Doc corrected post-merge, before opening the branch:** this doc predates
+  Phase 8b (striker audio), which landed on `main` after this doc was written. Corrections
+  made: (a) M2's three `index.ts` line references shifted (audio wiring added ~55 lines) —
+  updated to current values, findings re-verified still accurate; (b) §0.3 budget baseline
+  re-anchored to post-8b `main` so the chunk-size gate doesn't spuriously flag Phase 8b's
+  own already-approved growth; (c) `audio.ts` added to M1's permitted scope and a fix added
+  (§1, §2 M1) — Phase 8b's radio (`audio.ts`) has no pause hook, so it keeps playing under
+  the pause overlay; J decided this belongs in M1, same root cause class as the rest of that
+  milestone (pause should actually stop things). No milestone's substance changed, only
+  scope/references.
+
+- **2026-07-13 — M0 findings (J manual-verified, code-traced to confirm mechanism):**
+  (a) Minesweeper/Breakout: no leak — board clicks dead while paused, audit claim false as
+  predicted. Note: Escape is each game's own exit-to-catalogue shortcut, not the pause key
+  (pause is the Pause button / `P`, wired in `main.ts:72-81`) — not a bug, just a naming
+  trap for anyone re-testing this. (b) Fishing: real leak, but not the one §4 assumed —
+  Space does NOT resume via the focused button (fishing's own handler calls
+  `event.preventDefault()` unconditionally on Space, `fishing/index.ts:56-57`, which
+  suppresses that). Instead, Space still reaches `tapReel()`/`start()` and silently mutates
+  `FishingState` while paused (rendering is halted by `loop.stop()`, so it's invisible until
+  resume). Root cause confirmed as H1/H2 exactly as already diagnosed in §1 — `overlay.ts`'s
+  capture listener only intercepts Escape/Tab today, not all keys. No new scope: M1's
+  planned overlay fix closes this. §4's "focused Resume button" sharp edge is superseded for
+  fishing by this finding — re-verify at M1 whether it still applies to any other game.
+  (c) Striker H4 re-confirmed live: holding Space *looks* like two clean presses because
+  OS key-repeat fires a second `keydown` a few hundred ms in, landing on `powering` and
+  auto-locking power on the repeat's timing, not the player's — still needs the
+  `event.repeat` guard at M2 as written. (d) Striker radio-under-pause confirmed exactly as
+  §1 describes (Pause button/`P` leaves it playing; Escape-to-menu already stops it via
+  `transitionToMenu()`'s existing `sfx.stopRadio()` — different code path). No milestone's
+  scope changed by these findings; M1 proceeds as written.
 
 ## 6. Definition of done (mirror at PR)
 
