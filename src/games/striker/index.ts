@@ -356,7 +356,6 @@ export async function createStrikerGame(
   // === Input state ===
   const inputState = {
     aimDirection: 0 as -1 | 0 | 1,
-    powerKeyDown: false,
   };
 
   // === Audio ===
@@ -392,7 +391,6 @@ export async function createStrikerGame(
     // Reset keeper position
     keeperDive.active = false;
     keeper.position.set(0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
-    keeper.rotation.set(0, 0, 0);
     setKeeperPosition(world, keeperBodyHandle, 0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
 
     // Reset keeper animation back to Idle (in case mid-dive)
@@ -530,7 +528,6 @@ export async function createStrikerGame(
     // Reset keeper (in case mid-dive when transitioning)
     keeperDive.active = false;
     keeper.position.set(0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
-    keeper.rotation.set(0, 0, 0);
     setKeeperPosition(world, keeperBodyHandle, 0, KEEPER_BASE_Y, -PENALTY_DISTANCE);
 
     if (keeperCurrentAction && keeperIdleAction && keeperCurrentAction !== keeperIdleAction) {
@@ -820,6 +817,7 @@ export async function createStrikerGame(
     if ((event.code === 'Space' || event.key === 'Enter') &&
         (currentScene.type === 'training' || currentScene.type === 'match')) {
       event.preventDefault();
+      if (event.repeat) return;
 
       if (currentScene.shotFlow.state === 'aiming') {
         // Confirm aim, enter power stage
@@ -830,7 +828,6 @@ export async function createStrikerGame(
           currentScene = matchEnterPowerStage(currentScene);
         }
         ui.hideAimReticle();
-        inputState.powerKeyDown = true;
       } else if (currentScene.shotFlow.state === 'powering') {
         // Lock power, strike
         currentScene.shotFlow.shotState = confirmPower(currentScene.shotFlow.shotState);
@@ -841,7 +838,6 @@ export async function createStrikerGame(
         }
         ui.hidePowerMeter();
         strikeTheBall();
-        inputState.powerKeyDown = false;
       }
     }
   });

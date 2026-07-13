@@ -238,4 +238,39 @@ describe('career progression', () => {
     expect(career2.goalsScored).toBe(career1.goalsScored);
     expect(career2.streak).toBe(career1.streak);
   });
+
+  it('deserializeCareer rejects NaN and Infinity in counters, falling back to safe defaults', () => {
+    const nanData = {
+      rating: 50,
+      matchesPlayed: NaN,
+      wins: NaN,
+      goalsScored: NaN,
+      streak: NaN,
+    };
+    const careerFromNaN = deserializeCareer(nanData);
+    expect(careerFromNaN.matchesPlayed).toBe(0);
+    expect(careerFromNaN.wins).toBe(0);
+    expect(careerFromNaN.goalsScored).toBe(0);
+    expect(careerFromNaN.streak).toBe(0);
+
+    const infinityData = {
+      rating: 50,
+      matchesPlayed: Infinity,
+      wins: Infinity,
+      goalsScored: Infinity,
+      streak: -Infinity,
+    };
+    const careerFromInfinity = deserializeCareer(infinityData);
+    expect(careerFromInfinity.matchesPlayed).toBe(0);
+    expect(careerFromInfinity.wins).toBe(0);
+    expect(careerFromInfinity.goalsScored).toBe(0);
+    expect(careerFromInfinity.streak).toBe(0);
+
+    // Serializing the sanitized result must never re-persist the invalid values.
+    const reserialized = serializeCareer(careerFromNaN);
+    expect(Number.isFinite(reserialized.matchesPlayed as number)).toBe(true);
+    expect(Number.isFinite(reserialized.wins as number)).toBe(true);
+    expect(Number.isFinite(reserialized.goalsScored as number)).toBe(true);
+    expect(Number.isFinite(reserialized.streak as number)).toBe(true);
+  });
 });

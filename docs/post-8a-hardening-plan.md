@@ -62,6 +62,31 @@ committed — J commits after this doc sign-off.*
 - `logic/career.ts:70-92`: `Number.isFinite()` guards on `matchesPlayed`/`wins`/`goalsScored`/`streak` (audit H5 — note the audit overstated this: NaN `rating` is already rejected by its range check; the counters are the real hole). Unit tests: NaN and Infinity inputs → fresh/clamped values, never persisted back.
 - Dead-code sweep: `keeper.rotation` defensive resets (`index.ts:395,533` — shifted from `367,483`; procedural tilt retired at M2c, still write-only, re-verified 2026-07-13) and the unread `inputState.powerKeyDown` (`index.ts:359,833,844` — shifted from `338,774,784`; `aimDirection` IS read at `index.ts:601` and is not dead, only `powerKeyDown` is write-only).
 *Checkpoint M2: check green + J plays a full match (power feel unchanged apart from hold no longer mis-firing). Commit.*
+*✅ 2026-07-13 — Implemented and verified. `index.ts`'s Space/Enter handler now guards OS
+key-repeat: `event.preventDefault()` still fires on every keydown including repeats (J-decided
+over guarding before preventDefault, to avoid reintroducing background page-scroll-while-holding-
+Space — the handler is on `window`), and `if (event.repeat) return;` right after it skips the
+aim/power game-logic, closing H4. `manifest.ts` controls wording corrected to the two-press
+reality ("Space to confirm aim · Space again to lock power"). `career.ts`'s `deserializeCareer`
+gained `Number.isFinite()` guards on `matchesPlayed`/`wins`/`goalsScored`/`streak` (H5); `rating`
+left untouched, confirmed already safe via its existing range check. Dead-code sweep landed: both
+`keeper.rotation.set(0,0,0)` defensive resets removed (`initializeNewShot()`/`transitionToMenu()`;
+the one-time setup write in the keeper's construction block was left alone, out of this sweep's
+scope) and `inputState.powerKeyDown` removed entirely (declaration + both writes) since
+`aimDirection` is the only field in that object ever read. `npm run check` green — typecheck,
+lint, 259 tests (1 new: NaN/Infinity counters regression test in `tests/striker/career.test.ts`)
+— independently re-run and confirmed. Frozen-system check: `git diff` on `physics.ts` and
+`game-api.ts` (contract-v1) both empty. J manually played a full match — power feel unchanged,
+holding Space no longer mis-fires or spams SFX, manifest text confirmed, keeper/career/radio
+behavior unchanged. Post-checkpoint cleanup (same day, J-authorized after review, not part of the
+milestone's original scope): a byte-identical duplicate of `'pause()/resume() do not touch the
+radio while still on the main menu'` was found in `tests/striker/lifecycle.test.ts` (both copies
+ran and passed, harmless but redundant — a leftover from M1's edits to that file). J confirmed
+removal after being shown the exact duplication; the second copy was deleted, `npm run check`
+re-verified green (258 tests). Changed files: `src/games/striker/index.ts`,
+`src/games/striker/manifest.ts`, `src/games/striker/logic/career.ts`,
+`tests/striker/career.test.ts`, `tests/striker/lifecycle.test.ts`. Not yet committed — J commits
+after this doc sign-off.*
 
 **M3 — Small-game + template fixes, then gate.**
 - `games/breakout/logic.ts:29-30,79-81`: cap `ballSpeed(level)` (audit: tunneling ~level 80).
@@ -140,6 +165,16 @@ Per `docs/templates/spec-template.md` §3: check result run last; budget confirm
   should be active, so both `pause()` and `resume()` gate on `currentScene.type !== 'menu'`.
   Regression test: `tests/striker/lifecycle.test.ts` — "pause()/resume() do not touch the
   radio while still on the main menu".
+
+- **2026-07-13 — M2 checkpoint, pre-existing duplicate found and removed:** while re-reading
+  `tests/striker/lifecycle.test.ts` in full for M2's own verification, found the M1-added
+  regression test above (`'pause()/resume() do not touch the radio while still on the main
+  menu'`) was present twice, byte-identical, both copies passing (harmless redundancy, not a
+  bug — likely an M1 authoring artifact, not caught by M1's own checkpoint review). Out of
+  M2's declared scope (that file wasn't in M2's permitted-file list), so flagged to J rather
+  than fixed silently. J reviewed and confirmed the duplication, authorized removal same day;
+  the second copy was deleted, one copy remains, `npm run check` re-verified green
+  (259 → 258 tests).
 
 ## 6. Definition of done (mirror at PR)
 

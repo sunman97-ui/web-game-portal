@@ -476,27 +476,4 @@ describe('striker lifecycle', () => {
     expect(geometryDisposeSpy.mock.calls.length).toBeGreaterThan(5);
     expect(textureDisposeSpy.mock.calls.length).toBeGreaterThan(0);
   });
-
-  it('pause()/resume() do not touch the radio while still on the main menu', async () => {
-    const renderer = createFakeRenderer();
-    const physics = createFakePhysics();
-    const loader = createFakeLoader();
-    const audio = createFakeAudio();
-
-    const game = await createStrikerGame(makeContext(), {
-      createRenderer: renderer.createRenderer,
-      createPhysics: physics.createPhysics,
-      loadModel: loader.loadModel,
-      createAudio: audio.createAudio,
-    });
-
-    game.start(); // shows the main menu; radio has not started yet
-    game.pause();
-    game.resume();
-
-    expect(audio.stopRadio).not.toHaveBeenCalled();
-    expect(audio.startRadio).not.toHaveBeenCalled();
-
-    game.destroy();
-  });
 });
