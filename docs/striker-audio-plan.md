@@ -85,6 +85,14 @@ nulls element; `dispose()` stops radio.
 
 *Checkpoint M1: `npm run check` green. Manually verify: start dev server,
 load Striker, confirm radio plays on menu. Commit `striker: radio integration (M1)`.*
+⚠️ *Correction 2026-07-14: "radio plays on menu" describes this milestone's own
+manual check, not the shipped behaviour. As wired at M2 and still true today, the
+radio starts on the **click** of Training or Match (`index.ts:551,558`) and stops on
+return to the striker menu (`:506`) — it does **not** play while the menu is on
+screen. This matters: the post-8a hardening M1 pause fix gates radio stop/start on
+`currentScene.type !== 'menu'` precisely because the radio is never running there.
+"Fixing" the code to match the old wording would restart the radio under the pause
+overlay — the exact bug that fix closed — with every test still green.*
 ✅ 2026-07-13 · Radio via `HTMLAudioElement` + Radio Browser API fetch with
 5s AbortController timeout; station selection on `lastcheckok === 1`; mute sync
 via `onMuteChange`; 8 radio unit tests (fetch mock, play/pause, failure,
@@ -216,8 +224,11 @@ new deps — see §5 for budget exception) · zero console errors · `LICENSES.m
 not needed (no default station hardcoded — radio fetches top-voted station at
 runtime) · docs updated (markers in this file, §5 approved exception) · manual
 playtest confirms: SFX on kick/save/miss/goal (goal sound now independent of
-animation state per §5 post-M3 fix), whistle on new shot, radio on menu/match,
-radio respects global mute, all sounds stop on destroy.
+animation state per §5 post-M3 fix), whistle on new shot, radio on menu/match
+(⚠️ *corrected 2026-07-14:* read this as "radio starts on the Training/Match
+**click** and stops on return to the menu" — it does not play while the striker
+menu is on screen; see the M1 checkpoint correction above), radio respects global
+mute, all sounds stop on destroy.
 
 ## 7. If stuck
 

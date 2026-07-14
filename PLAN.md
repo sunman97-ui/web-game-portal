@@ -1,7 +1,7 @@
 # Web Game Portal — Implementation Plan
 
 **Date:** 2026-07-06
-**Status:** Approved 2026-07-06 · Phases 0–6 complete 2026-07-08 · contract frozen (contract-v1) · Phases 6–10 added 2026-07-07 · repo published to GitHub (private) + branch workflow adopted 2026-07-08 (§4) · Phase 7 complete (skip recorded) 2026-07-08 · Phase 8a added 2026-07-08 · Phase 8a complete 2026-07-13 (see docs/striker-visuals-plan.md) · next: post-8a hardening (docs/post-8a-hardening-plan.md), then Phase 8 (optional)
+**Status:** Approved 2026-07-06 · Phases 0–6 complete 2026-07-08 · contract frozen (contract-v1) · Phases 6–10 added 2026-07-07 · repo published to GitHub (private) + branch workflow adopted 2026-07-08 (§4) · Phase 7 complete (skip recorded) 2026-07-08 · Phase 8a added 2026-07-08 · Phase 8a complete 2026-07-13 (see docs/striker-visuals-plan.md) · Phase 8b complete 2026-07-13 (docs/striker-audio-plan.md) · post-8a hardening complete 2026-07-14 (docs/post-8a-hardening-plan.md) · next: Phase 8 (optional)
 **Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
 **Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 4 games
 
@@ -19,11 +19,13 @@ Modularity rests on three things:
 
 1. **A TypeScript contract** (`GameManifest`, `GameFactory`, `GameInstance`) that every game must implement. The compiler enforces it — a game that doesn't satisfy the contract doesn't build.
 2. **Auto-discovery** via Vite's `import.meta.glob`. The shell globs `src/games/*/manifest.ts` eagerly (tiny files → catalogue data) and `src/games/*/index.ts` lazily (each game becomes its own code-split chunk, downloaded only when played).
-3. **A hard boundary rule:** the shell never imports from inside a game folder except `manifest.ts`/`index.ts`; games never import from the shell except `src/platform/` (the public API). Enforced by ESLint `import/no-restricted-paths`.
+3. **A hard boundary rule:** the shell never imports from inside a game folder except `manifest.ts`/`index.ts`; games never import from the shell except `src/platform/` (the public API); games never import from each other. Enforcement is split, and the split matters (corrected 2026-07-14 — the original claim of blanket ESLint enforcement was wrong): ESLint `import/no-restricted-paths` covers every zone that names a directory pair — shell↛games, main↛games, platform↛games, platform↛shell, games↛shell, games↛main (`eslint.config.js:26-62`). The **game→game** ban is not expressible as an ESLint zone (games are siblings under one directory — noted since Phase 1) and is enforced instead by a unit test that greps every game's source for imports crossing into another game folder (`tests/registry.test.ts:80`, "cross-game import boundary"). Both are hard gates: `npm run check` runs lint and tests together.
 
 ### 2.2 Repository layout
 
 Standalone repo at `C:\dev\web-game-portal` with its own `.gitignore` (`node_modules/`, `dist/`) and `CLAUDE.md`.
+
+Refreshed 2026-07-14 against the real tree (it had drifted: it still showed three games, one doc, and no CI).
 
 ```text
 web-game-portal/
@@ -32,13 +34,25 @@ web-game-portal/
 ├── vite.config.ts
 ├── tsconfig.json
 ├── eslint.config.js
+├── .prettierrc.json
 ├── .gitignore
+├── .gitattributes
 ├── .nvmrc                       # pin Node major for reproducibility
 ├── .editorconfig
+├── .github/                     # CI: typecheck + lint + test + build on push
 ├── CLAUDE.md                    # project rules for Claude sessions
 ├── PLAN.md                      # this file — source of truth
+├── README.md
 ├── docs/
-│   └── adding-a-game.md         # the contributor guide — kept honest by Phase 3
+│   ├── adding-a-game.md         # the contributor guide — kept honest by Phase 3
+│   ├── phase-7-assessment.md    # the extraction SKIP decision
+│   ├── striker-plan.md          # Phase 6 (the 3D spike)
+│   ├── striker-visuals-plan.md  # Phase 8a
+│   ├── striker-audio-plan.md    # Phase 8b
+│   ├── asset-audit-8a.md
+│   ├── post-8a-hardening-plan.md
+│   └── templates/
+│       └── spec-template.md     # the format every phase/feature guide follows
 ├── public/                      # favicon, global assets only
 ├── src/
 │   ├── main.ts                  # boot: registry → router → render
@@ -49,24 +63,37 @@ web-game-portal/
 │   │   ├── audio.ts             # AudioBus (global mute, persisted)
 │   │   └── helpers/
 │   │       ├── loop.ts          # createLoop(): RAF loop w/ delta + auto-cancel
-│   │       └── input.ts         # AbortController-based listener helper
+│   │       ├── input.ts         # AbortController-based listener helper
+│   │       └── sound.ts         # createBeeper(): synthesized tones, no assets
 │   ├── shell/                   # ── portal UI, games never import this ──
 │   │   ├── router.ts            # hash router: #/ and #/play/<id>
 │   │   ├── catalogue.ts         # tile grid, search, tag filter
+│   │   ├── filter.ts            # pure search/tag filter (unit-tested)
 │   │   ├── stage.ts             # game host: mount/pause/destroy lifecycle
 │   │   ├── overlay.ts           # pause menu, mute, back, best score
 │   │   └── theme.css
-│   └── games/
+│   └── games/                   # each: manifest.ts + index.ts + logic.ts + renderer.ts
 │       ├── _template/           # excluded from discovery (glob ignore '_*')
 │       ├── snake/
 │       ├── breakout/
-│       └── minesweeper/
+│       ├── minesweeper/
+│       ├── fishing/
+│       └── striker/             # the 3D spike — deeper, all of it private to the folder
+│           ├── manifest.ts · index.ts · physics.ts · scenes.ts · ui.ts · audio.ts
+│           ├── logic/           # pure: career, match, shot, keeper, constants
+│           ├── render/          # three.js: renderer, world, models, stadium, crowd,
+│           │                    #   assets, ballTrail, cameraShake
+│           └── assets/          # player.glb + LICENSES.md
 ├── scripts/
 │   └── new-game.mjs             # npm run new-game -- --id my-game
-└── tests/
-    ├── registry.test.ts         # ids unique, id==folder, manifests valid
+└── tests/                       # flat per-game logic tests + tests/striker/ (13 files)
+    ├── registry.test.ts         # ids unique, id==folder, manifests valid,
+    │                            #   + the cross-game import boundary backstop (§2.1)
     ├── storage.test.ts
-    └── lifecycle.test.ts        # mount→destroy leaves no listeners/RAF
+    ├── lifecycle.test.ts        # mount→destroy leaves no listeners/RAF
+    ├── overlay.test.ts · router.test.ts · catalogue-filter.test.ts · sound.test.ts
+    ├── <game>-logic.test.ts     # snake, breakout, minesweeper, fishing, template
+    └── striker/                 # lifecycle/disposal + logic + render-unit tests
 ```
 
 ### 2.3 The game contract (`src/platform/game-api.ts`)
@@ -118,6 +145,7 @@ Everything else inside a game folder is that game's private business — raw Can
 
 - Navigating to `#/play/<id>`: lazy-import the game chunk, create a **fresh** container element, build the `GameContext`, call factory, `start()`.
 - `visibilitychange`/window blur → `pause()`; pause overlay resume → `resume()`.
+- **While the pause menu is open, no keyboard event reaches the game** (added 2026-07-14, post-8a hardening M1/M4). The overlay's capture-phase listeners swallow key presses **and** key releases (`src/shell/overlay.ts`), so a game cannot act on either while paused — releases matter because breakout and striker both listen for them. Two consequences a game author must know: (a) a key held down at the moment of pausing never delivers its release, so **a game must clear its held-key state in `pause()`** or it will resume still "holding" that key (breakout and striker both do); (b) modifier combos (Ctrl/Cmd/Alt) are still hidden from the game but are *not* cancelled, so the browser's own shortcuts — Ctrl+R, F5 — keep working while paused.
 - Navigating away → `destroy()`, then discard the container element entirely (belt-and-braces against DOM leaks even if a game's `destroy()` is imperfect).
 - Hash routing (`#/play/snake`) is deliberate: works on any static host with zero redirect/404 config.
 
@@ -172,13 +200,15 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 
 **Phase 5 — Harden.** ✅ **Done 2026-07-07** (commits `6a94215`, `ce64594`, `deef033`, `3119f96`, `41f38d6`). Fishing folded into the v1 game list and contributor guide; added `router.ts`/`overlay.ts` unit tests (132 tests, 12 files, all green); added favicon, meta description/theme-color, and `robots.txt` for Lighthouse; wrote `README.md`. Verified on J's machine: `npm run check` + `build` green, all four games manually played through via `npm run dev`, Lighthouse (mobile) clean — Performance 99, Accessibility 100, Best Practices 100, SEO 100. No deploying in this phase — see Phase 6. *Done when: everything is verified locally (`npm run check` + `build` + `preview`), docs finalized, nothing pushed to a live host yet.*
 
-**Phase 6 — Advanced game.** ✅ **Done 2026-07-08** : "Striker" vertical slice (spike).** A Jumpers-for-Goalposts-style 3D football career game, built as a self-contained spike: Three.js + rapier (Rust→WASM) + GLTF pipeline live entirely inside `src/games/striker/` (root `package.json` deps are fine — code-splitting keeps them out of every other chunk). Contract-v1 untouched; no shell or platform changes permitted this phase. Scope is a vertical slice: one 3D training mini-game + one match segment + a career progression tick persisted via ScopedStorage. Kits via texture swaps on shared player models; low-poly CC0 assets. Logic/render split enforced: match/career simulation as pure TS modules (Vitest, no mocking); Three.js confined to the renderer. `destroy()` must dispose all GL resources (geometries, materials, textures, renderer) and the physics world — extend the lifecycle test to assert WebGL context release. *Done when: slice playable start-to-finish, saves persist, lifecycle + disposal tests green, `npm run check` green, `git diff` outside `src/games/striker/` is empty, asset budget (§3) met.*
+**Phase 6 — Advanced game: "Striker" vertical slice (spike).** ✅ **Done 2026-07-08.** A Jumpers-for-Goalposts-style 3D football career game, built as a self-contained spike: Three.js + rapier (Rust→WASM) + GLTF pipeline live entirely inside `src/games/striker/` (root `package.json` deps are fine — code-splitting keeps them out of every other chunk). Contract-v1 untouched; no shell or platform changes permitted this phase. Scope is a vertical slice: one 3D training mini-game + one match segment + a career progression tick persisted via ScopedStorage. Kits via texture swaps on shared player models; low-poly CC0 assets. Logic/render split enforced: match/career simulation as pure TS modules (Vitest, no mocking); Three.js confined to the renderer. `destroy()` must dispose all GL resources (geometries, materials, textures, renderer) and the physics world — extend the lifecycle test to assert WebGL context release. *Done when: slice playable start-to-finish, saves persist, lifecycle + disposal tests green, `npm run check` green, `git diff` outside `src/games/striker/` is empty, asset budget (§3) met.*
 
 **Phase 7 — Platform v2 extraction (conditional).** ✅ **Done 2026-07-08 — decision: SKIP extraction** (assessment: `docs/phase-7-assessment.md`). No code met the second-consumer criterion; no contract-v2; contract-v1 remains sole and frozen. Proven patterns (DI seam, disposal checklist, constants module) promoted to `docs/adding-a-game.md`. Revisit trigger: re-run the assessment when a second 3D/engine game is greenlit. Original scope: Review the spike: promote only *proven-reusable* pieces (candidates: GLTF asset loader, scene/state-machine helper, save-slot storage v2) into an additive `src/platform/` extension with `apiVersion` on the manifest. v1 games and contract-v1 remain byte-identical; shell hosts both versions. **Skipping this phase is a valid outcome** — if nothing warrants extraction, record that decision here and move on. *Done when: either contract-v2 tagged with the v1 suite untouched and green, or a documented decision to skip.*
 
 **Phase 8a — Striker visual upgrade.** Added 2026-07-08. ✅ **Done 2026-07-13** — executed per `docs/striker-visuals-plan.md`, M0–M5 passed; asset total 97.7 KiB + ~1 MB gzip chunk vs 5 MB budget; two recorded exceptions (deferred-launch timing, value-identical physics constants). Post-8a hardening branch queued per `docs/post-8a-hardening-plan.md`. Replace the procedural primitives with real 3D art while keeping gameplay byte-identical: rigged CC0 characters (Quaternius) with skeletal animation clips (M0 audit outcome, corrected 2026-07-12: clips are Quaternius CC0 pack derivatives, J-authored originals (DiveL/DiveR), and one Mixamo-retargeted clip (Idle) — see `src/games/striker/assets/LICENSES.md`; the goalkeeper dives were ultimately J-authored rather than retargeted), GLB pipeline (meshopt + GLTFLoader) private to `src/games/striker/assets/`, stadium environment, `InstancedMesh` crowd with goal reactions, and juice (ball trail, net ripple, camera shake with reduced-motion respect). Physics and logic are frozen this phase — visuals attach to the existing tweens/colliders. Executed per `docs/striker-visuals-plan.md` (milestones M0–M5, per-milestone checkpoints) on branch `phase-8a-visuals`. Asset licensing recorded in `assets/LICENSES.md`; Mixamo assets are not CC0. *Done when: all five games regression-pass, gameplay diffs empty outside the visual layer, lifecycle/disposal tests green with new asset fakes, asset budget ≤ 5 MB (§3), catalogue Lighthouse unaffected, PR merged with CI green.*
 
-**Phase 8b — Striker audio.** Added 2026-07-13. ✅ **Done 2026-07-13** — executed per `docs/striker-audio-plan.md`, M0–M3 passed; 354-line audio module (§0 budget exception approved — see plan §5), zero new deps, 252 tests green (post-M3 review fixes: goal sound decoupled from animation state, radio start-race closed, forbidden header removed — see plan §5). Procedural Web Audio API synthesis for six SFX (whistle, kick, goal, save, miss, woodwork) plus live radio streaming via the free Radio Browser API (`HTMLAudioElement`, no CORS routing). DI pattern (`CreateAudio`) matches existing `CreateRenderer`/`CreatePhysics`/`LoadModel`; audio module owns its own `AudioBus` mute subscription (placeholder in `index.ts` removed). `destroy()` checklist extended: audio disposal at step 2.5 (after input, before models). Lifecycle tests updated with audio fake. Scope: `src/games/striker/audio.ts`, `src/games/striker/index.ts`, `src/games/striker/logic/constants.ts`, `tests/striker/audio.test.ts`, `tests/striker/lifecycle.test.ts`. *Done when: SFX on kick/save/miss/goal/woodwork, whistle on new shot, radio on menu/match, radio respects global mute, all sounds stop on destroy, `npm run check` green, `git diff` outside `src/games/striker/` and `tests/striker/` empty, manual playtest confirmed.*
+**Phase 8b — Striker audio.** Added 2026-07-13. ✅ **Done 2026-07-13** — executed per `docs/striker-audio-plan.md`, M0–M3 passed; 354-line audio module (§0 budget exception approved — see plan §5), zero new deps, 252 tests green (post-M3 review fixes: goal sound decoupled from animation state, radio start-race closed, forbidden header removed — see plan §5). Procedural Web Audio API synthesis for six SFX (whistle, kick, goal, save, miss, woodwork) plus live radio streaming via the free Radio Browser API (`HTMLAudioElement`, no CORS routing). **Where the radio actually plays (corrected 2026-07-14 — this entry and the audio plan both said "radio on menu/match", which was never what shipped):** it starts on the *click* of Training or Match (`striker/index.ts:551,558`) and stops on return to the striker menu (`:506`) — so it does **not** play while the striker menu is on screen. The post-8a M1 pause fix depends on that being true (it gates radio stop/start on `currentScene.type !== 'menu'`), so changing it means revisiting that gate. DI pattern (`CreateAudio`) matches existing `CreateRenderer`/`CreatePhysics`/`LoadModel`; audio module owns its own `AudioBus` mute subscription (placeholder in `index.ts` removed). `destroy()` checklist extended: audio disposal at step 2.5 (after input, before models). Lifecycle tests updated with audio fake. Scope: `src/games/striker/audio.ts`, `src/games/striker/index.ts`, `src/games/striker/logic/constants.ts`, `tests/striker/audio.test.ts`, `tests/striker/lifecycle.test.ts`. *Done when: SFX on kick/save/miss/goal/woodwork, whistle on new shot, radio on menu/match, radio respects global mute, all sounds stop on destroy, `npm run check` green, `git diff` outside `src/games/striker/` and `tests/striker/` empty, manual playtest confirmed.*
+
+**Post-8a hardening.** Added 2026-07-12, ✅ **Done 2026-07-14** — executed per `docs/post-8a-hardening-plan.md`, M0–M5 passed on branch `post-8a-hardening`. Not a phase: a correctness pass over the whole `src/` tree from a three-agent audit, run between 8b and Phase 8. Pause now blocks all keyboard input, presses and releases alike (the shell overlay's capture handler swallowed only Escape/Tab, so keys leaked into the running game; releases leaked until M4) and no longer cancels the browser's own shortcuts; `loop.ts` no longer leaves a dead RAF chain reporting alive after a throwing frame; `stage.ts` debounces window resize; striker guards OS key-repeat on the power press, `Number.isFinite()`-guards career counter deserialization, and clears its held-aim key on `pause()`; breakout's ball speed is capped below the tunnelling threshold; the `_template` bounce no longer flips direction every tick in a degenerate box. M5 was a documentation-accuracy sweep of every `.md` against the code (this file, `CLAUDE.md`, all of `docs/`) — see that doc's §5. 267 tests green; contract-v1 and striker physics byte-identical; chunk size unchanged. *Done when: per that doc's §6 — all M-gates passed, all five games regression-played with pause verified, PR merged with CI green.*
 
 **Phase 8 — Full career game (optional).** Expand the slice into a compact career sim: seasons, stats, progression arc, end state. Scope capped in writing at phase start; game-feel/animation polish included here, not deferred. *Done when: complete career loop playable, all gates green.*
 

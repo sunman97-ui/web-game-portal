@@ -23,19 +23,27 @@ export function tick(state: TemplateState, deltaMs: number): TemplateState {
   let { x, y, vx, vy } = state;
   x += vx * deltaMs;
   y += vy * deltaMs;
-  if (x < 0) {
+  const maxX = state.width - state.size;
+  const maxY = state.height - state.size;
+  // A box smaller than the sprite has no room to bounce in: pin to 0 and leave
+  // the velocity alone, or the sprite would flip direction every tick forever.
+  if (maxX <= 0) {
     x = 0;
-    vx = -vx;
-  } else if (x + state.size > state.width) {
-    x = Math.max(0, state.width - state.size);
-    vx = -vx;
+  } else if (x < 0) {
+    x = 0;
+    vx = Math.abs(vx);
+  } else if (x > maxX) {
+    x = maxX;
+    vx = -Math.abs(vx);
   }
-  if (y < 0) {
+  if (maxY <= 0) {
     y = 0;
-    vy = -vy;
-  } else if (y + state.size > state.height) {
-    y = Math.max(0, state.height - state.size);
-    vy = -vy;
+  } else if (y < 0) {
+    y = 0;
+    vy = Math.abs(vy);
+  } else if (y > maxY) {
+    y = maxY;
+    vy = -Math.abs(vy);
   }
   return { ...state, x, y, vx, vy };
 }

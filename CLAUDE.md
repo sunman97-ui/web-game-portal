@@ -7,7 +7,7 @@
 
 ## Architecture rules (enforce in every change)
 
-- **Boundary rule:** the shell imports nothing from `src/games/<id>/` except `manifest.ts` and `index.ts`; games import nothing outside their own folder except `src/platform/`. ESLint-enforced; do not weaken the rule to make a change easier.
+- **Boundary rule:** the shell imports nothing from `src/games/<id>/` except `manifest.ts` and `index.ts`; games import nothing outside their own folder except `src/platform/`; games never import each other. Enforcement is split (corrected 2026-07-14 — this previously claimed blanket ESLint enforcement): ESLint `import/no-restricted-paths` covers the shell/platform/main ↔ games zones; the **game→game** ban isn't expressible as an ESLint zone and is enforced by a test instead (`tests/registry.test.ts`, "cross-game import boundary"). Both run in `npm run check`. Do not weaken either to make a change easier.
 - Every game implements the contract in `src/platform/game-api.ts`. `destroy()` must cancel RAF and remove all listeners.
 - Game internals follow the logic/render split (PLAN.md §2.6): pure logic module, thin renderer.
 - Adding a game must never require shell changes. If a change would break that property, stop and flag it.

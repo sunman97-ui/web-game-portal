@@ -96,4 +96,15 @@ describe('createBeeper', () => {
     expect(ctorSpy).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
   });
+
+  it('ignores zero, negative and non-finite durations', () => {
+    const ctorSpy = vi.fn(() => new FakeAudioContext());
+    vi.stubGlobal('AudioContext', ctorSpy);
+    const beeper = createBeeper(makeAudio(false));
+    beeper.play(440, 0);
+    beeper.play(440, -50);
+    beeper.play(440, NaN);
+    expect(ctorSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
 });
