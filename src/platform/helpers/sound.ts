@@ -22,6 +22,9 @@ export function createBeeper(audio: AudioBus): Beeper {
   return {
     play(freq, durationMs) {
       if (audio.muted) return;
+      // A zero/negative/NaN duration makes exponentialRampToValueAtTime ramp to
+      // a time at or before `now`, which is inaudible at best and throws at worst.
+      if (!Number.isFinite(durationMs) || durationMs <= 0) return;
       ctx ??= new AudioContext();
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 

@@ -24,6 +24,12 @@ export const START_LIVES = 3;
 /** Base ball speed in world units per ms; each level multiplies it. */
 export const BASE_SPEED = 0.2;
 export const LEVEL_SPEED_FACTOR = 0.15;
+/**
+ * Speed ceiling (world units per ms). At MAX_SUBSTEP_MS the ball travels at
+ * most half the paddle's ~20-unit capture window, so it can never tunnel
+ * through the paddle or a brick. Reached around level 36.
+ */
+export const MAX_SPEED = 1.25;
 /** Max deflection angle off the paddle, radians from vertical. */
 const MAX_BOUNCE_ANGLE = Math.PI / 3;
 /** Sub-step ceiling (ms) so a large clamped delta can't tunnel through bricks. */
@@ -77,7 +83,7 @@ export function buildBricks(level: number): Brick[] {
 }
 
 export function ballSpeed(level: number): number {
-  return BASE_SPEED * (1 + LEVEL_SPEED_FACTOR * (level - 1));
+  return Math.min(MAX_SPEED, BASE_SPEED * (1 + LEVEL_SPEED_FACTOR * (level - 1)));
 }
 
 export function createState(): BreakoutState {

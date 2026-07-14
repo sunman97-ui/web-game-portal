@@ -1,6 +1,6 @@
 # Post-8a Hardening — Implementation Guide
 
-**Status:** Living — backlog recorded 2026-07-12 (source: three-agent `src/` audit); becomes the active guide when the branch opens. Marked Closed at its phase gate.
+**Status:** Closed 2026-07-14 at the M3 phase gate — all three milestones (M1 shell/platform, M2 striker, M3 small-game/template) implemented, checked and J-verified; remaining: commit, PR, CI green, merge to `main`. Backlog originally recorded 2026-07-12 (source: three-agent `src/` audit).
 **Audience:** the implementing agent. Follow exactly; where this doc and your judgement conflict, this doc wins — if it seems wrong, STOP and flag to J instead of improvising.
 **Prerequisite reading:** `PLAN.md` (§2 architecture, §3 gates), `CLAUDE.md`, `docs/templates/spec-template.md` (this doc's format), `docs/striker-visuals-plan.md` §M5 punch list (adjacent-but-separate scope — see §4b).
 
@@ -8,7 +8,7 @@
 
 ## 0. Hard constraints (the blast radius)
 
-1. **Permitted scope:** `src/platform/`, `src/shell/overlay.ts`, `src/shell/stage.ts`, `src/games/*/` (only the files named in §2, including `src/games/striker/audio.ts` — added 2026-07-13, see §5), `tests/`. No refactoring beyond the named fixes — in particular, do NOT take this branch as license for the platform-extraction work rejected in `docs/phase-7-assessment.md`.
+1. **Permitted scope:** `src/platform/`, `src/shell/overlay.ts`, `src/shell/stage.ts`, `src/games/*/` (only the files named in §2, including `src/games/striker/audio.ts` — added 2026-07-13, see §5), `tests/`. Docs bookkeeping is also permitted at the gate — this file's own checkpoint markers, and the one-line `PLAN.md` §5 entry §6 requires (clarified 2026-07-14 at M3; §6 always demanded that entry, but §0.1 never listed `PLAN.md` as writable, so the two sections contradicted each other). No refactoring beyond the named fixes — in particular, do NOT take this branch as license for the platform-extraction work rejected in `docs/phase-7-assessment.md`.
 2. **Frozen systems:** striker physics (`physics.ts`) and match/career *rules* stay byte-identical; the career fix (§2 H5) touches deserialization guards only. Contract-v1 (`src/platform/game-api.ts`) untouched.
 3. **Budget:** no bundle-size impact expected; confirm striker chunk unchanged (±1 kB) at the gate — baseline is current `main` (post-Phase-8b, which already added ~354 lines of `audio.ts`), not the pre-8b figure this doc was originally written against.
 4. **Lifecycle:** cleanup extends, never shrinks. No new disposables expected; the loop guard (H3) must not change `stop()`/`destroy()` semantics.
@@ -94,6 +94,26 @@ after this doc sign-off.*
 - `platform/helpers/sound.ts:33-34`: guard zero/near-zero duration before `exponentialRampToValueAtTime`.
 - Gate: `npm run check` green; all five games regression-played incl. pause behavior; striker chunk size unchanged; this doc's markers updated and Status → Closed.
 *Checkpoint M3 = phase gate → PR → CI green → J merges (merge commit).*
+*✅ 2026-07-14 — Implemented and verified. `breakout/logic.ts` gained `MAX_SPEED = 1.25` and
+`ballSpeed()` now returns `Math.min(MAX_SPEED, ...)`: at the 8 ms `MAX_SUBSTEP_MS` ceiling the
+ball travels at most 10 world units per substep, half the paddle's ~20-unit capture window
+(`PADDLE_H + 2 * BALL_R`), so it can no longer tunnel. Cap bites at ~level 36; the level ramp
+below that is untouched (J-decided over a tighter 2.0 cap or a speed-scaled substep — see §5).
+`_template/logic.ts`'s `tick()` now derives `maxX`/`maxY` and sets velocity by sign
+(`Math.abs`/`-Math.abs`) instead of flipping it, with a degenerate branch that pins the axis to 0
+and leaves velocity alone when the box is smaller than the sprite — closing the every-tick
+direction flip. `platform/helpers/sound.ts`'s `play()` returns early on a non-finite or
+non-positive duration, before the `AudioContext` is constructed (J-decided: skip silently rather
+than clamp to a 1 ms floor — a caller that asks for no tone gets no tone; see §5). `npm run check`
+green — typecheck, lint, 263 tests (5 new: 2 in `breakout-logic.test.ts`, 1 in `sound.test.ts`,
+2 in the new `tests/template-logic.test.ts`, the template's first test file) — independently
+re-run and confirmed, not taken from the implementing agent's report. Frozen-system check:
+`git diff` on `physics.ts` and `game-api.ts` (contract-v1) both empty. Budget: `npm run build`
+green, striker chunk 2,931.06 kB — M3 touches no striker file, so it is unchanged within the
+±1 kB gate. J regression-played all five games incl. pause behavior, zero console errors.
+Changed files: `src/games/breakout/logic.ts`, `src/games/_template/logic.ts`,
+`src/platform/helpers/sound.ts`, `tests/breakout-logic.test.ts`, `tests/sound.test.ts`,
+`tests/template-logic.test.ts` (new). Not yet committed — J commits after this doc sign-off.*
 
 ## 3. Checkpoint report format (mandatory at every STOP)
 
@@ -175,6 +195,24 @@ Per `docs/templates/spec-template.md` §3: check result run last; budget confirm
   than fixed silently. J reviewed and confirmed the duplication, authorized removal same day;
   the second copy was deleted, one copy remains, `npm run check` re-verified green
   (259 → 258 tests).
+
+- **2026-07-14 — M3 decisions locked before implementation:** the milestone specified *what* to
+  fix but not the values, so both were J-decided rather than left to the implementing agent.
+  (a) Breakout's speed ceiling is `MAX_SPEED = 1.25` (~level 36), chosen for margin: the real
+  failure point is ~2.5 (above which 8 ms of travel exceeds the paddle's ~20-unit capture
+  window), and 1.25 keeps per-substep travel at half that window, so the fix survives future
+  paddle/substep tuning. Rejected: a tighter 2.0 cap (hugs the failure point) and scaling
+  `MAX_SUBSTEP_MS` down with speed (no difficulty ceiling, but changes tick cost and deviates
+  from §2 M3's stated fix). Level 36 is far past reachable play, so the cap is invisible in
+  practice. (b) `sound.ts` skips playback entirely for a non-finite/non-positive duration rather
+  than clamping to a 1 ms floor — a zero-length tone is inaudible anyway, and clamping would
+  invent sound the caller never asked for. No in-repo caller passes a bad duration today (snake
+  and fishing pass fixed positive constants), so this is purely defensive — it matters because
+  `sound.ts` is platform surface that every future game calls. (c) Not a J call but worth
+  recording: the `_template` fix is written as set-by-sign (`Math.abs`) rather than flip
+  (`vx = -vx`), matching the idiom `breakout/logic.ts` already uses for its wall bounces, since
+  `_template` is what `new-game` copies and should model the house style. The template had no
+  test file at all before M3; it has one now.
 
 ## 6. Definition of done (mirror at PR)
 
