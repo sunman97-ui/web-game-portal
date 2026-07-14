@@ -71,6 +71,16 @@ first click is never a mine).
 - [ ] Lifecycle clean: exit and remount repeatedly — no console errors, no
       double-speed loops, no ghost listeners
 - [ ] Pause/resume works (tab blur and overlay)
+- [ ] **`pause()` clears any held-key state** (added 2026-07-14). While the pause
+      menu is open the shell swallows every keyboard event — presses *and*
+      releases — so a key held at the moment of pausing never delivers its
+      release to you. If you track "is the left arrow down?", reset it in
+      `pause()` or the game resumes still moving. See `breakout/index.ts`
+      (`left = false; right = false`) and `striker/index.ts`
+      (`inputState.aimDirection = 0`). Corollary: never make an action fire on
+      key *release* alone and assume pause protects you — it does, but only
+      because releases are swallowed; the state you kept from the press is yours
+      to clean up.
 - [ ] Best score persists across a page reload
 - [ ] Playable at extreme viewport sizes (tiny window, huge monitor)
 - [ ] Zero console errors during a full play session
