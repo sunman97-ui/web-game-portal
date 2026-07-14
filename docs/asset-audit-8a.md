@@ -45,7 +45,7 @@ All clips sourced from Mixamo, retargeted onto the Quaternius base rig in Blende
    - Upload Quaternius FBX to Mixamo as the base character
    - Download each animation as FBX with skin, 30 fps, "In Place" ON for locomotion clips
    - Specific animations: Idle, Forward Jog Dribbling Soccer Ball, Kick (soccer), Goalkeeper Dive Left, Goalkeeper Dive Right, Celebrate
-3. J transfers all FBX files to `src/games/striker/assets/` (raw source, version-controlled)
+3. J transfers all FBX files to `src/games/striker/assets/` (raw source, version-controlled) — ⚠️ *not what was done (noted 2026-07-14): this was the plan at audit time; in the event the raw FBX/Blender sources were deliberately kept **out** of the repo (`src/games/striker/assets/LICENSES.md:11`), and only the compressed `player.glb` is committed. Treat step 3 as superseded.*
 4. Retarget Mixamo clips onto Quaternius rig in Blender, export as merged GLB (one per character with all named animations)
 5. Compress with `gltfpack -i in.glb -o out.glb -cc`
 6. Place final GLB files in `src/games/striker/assets/`

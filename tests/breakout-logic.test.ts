@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BALL_R,
+  BASE_SPEED,
   BRICK_COLS,
   BRICK_ROWS,
+  MAX_SPEED,
+  PADDLE_H,
   PADDLE_W,
   PADDLE_Y,
   START_LIVES,
@@ -180,5 +183,17 @@ describe('breakout logic', () => {
     const l1 = buildBricks(1);
     const l3 = buildBricks(3);
     expect(l3[0].points).toBe(l1[0].points * 3);
+  });
+
+  it('ball speed is capped so the ball cannot tunnel at high levels', () => {
+    expect(ballSpeed(1)).toBeCloseTo(BASE_SPEED, 6);
+    expect(ballSpeed(200)).toBe(MAX_SPEED);
+    // The cap keeps per-substep travel inside the paddle's capture window.
+    expect(ballSpeed(200) * 8).toBeLessThan(PADDLE_H + 2 * BALL_R);
+  });
+
+  it('speed still ramps with level below the cap', () => {
+    expect(ballSpeed(3)).toBeGreaterThan(ballSpeed(2));
+    expect(ballSpeed(3)).toBeLessThan(MAX_SPEED);
   });
 });

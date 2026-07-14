@@ -77,10 +77,19 @@ export function deserializeCareer(data: unknown): CareerState {
     typeof obj.rating === 'number' && obj.rating >= RATING_MIN && obj.rating <= RATING_MAX
       ? obj.rating
       : RATING_START;
-  const matchesPlayed = typeof obj.matchesPlayed === 'number' ? Math.max(0, obj.matchesPlayed) : 0;
-  const wins = typeof obj.wins === 'number' ? Math.max(0, Math.min(matchesPlayed, obj.wins)) : 0;
-  const goalsScored = typeof obj.goalsScored === 'number' ? Math.max(0, obj.goalsScored) : 0;
-  const streak = typeof obj.streak === 'number' ? obj.streak : 0;
+  const matchesPlayed =
+    typeof obj.matchesPlayed === 'number' && Number.isFinite(obj.matchesPlayed)
+      ? Math.max(0, obj.matchesPlayed)
+      : 0;
+  const wins =
+    typeof obj.wins === 'number' && Number.isFinite(obj.wins)
+      ? Math.max(0, Math.min(matchesPlayed, obj.wins))
+      : 0;
+  const goalsScored =
+    typeof obj.goalsScored === 'number' && Number.isFinite(obj.goalsScored)
+      ? Math.max(0, obj.goalsScored)
+      : 0;
+  const streak = typeof obj.streak === 'number' && Number.isFinite(obj.streak) ? obj.streak : 0;
 
   return {
     rating,

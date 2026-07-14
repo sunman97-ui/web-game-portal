@@ -139,31 +139,67 @@ export function openPauseMenu(root: HTMLElement, deps: PauseMenuDeps): PauseMenu
   root.append(backdrop);
 
   const buttons = [resume, mute, exit];
+
+  /**
+   * Keep the key from the game underneath, but leave the browser's own shortcuts
+   * alone: cancelling a modifier combo would break Ctrl+R, F5 and friends while
+   * paused. A modified key is never game input, so passing it through is safe.
+   */
+  const swallow = (event: KeyboardEvent): void => {
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
+    event.stopPropagation();
+  };
+
   const onKeydown = (event: KeyboardEvent): void => {
+    swallow(event);
+
     if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
       deps.onResume();
       return;
     }
     if (event.key === 'Tab') {
       // Minimal focus trap across the three buttons.
-      event.preventDefault();
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const next = event.shiftKey
         ? (index - 1 + buttons.length) % buttons.length
         : (index + 1) % buttons.length;
       buttons[Math.max(0, next)].focus();
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      // Native Space/Enter-activates-button can't reach the target once we
+      // stopPropagation() here at capture phase, so trigger it explicitly.
+      // Key-repeat must not re-fire it: holding Space on Mute would otherwise
+      // toggle sound at the OS repeat rate.
+      if (event.repeat) return;
+      if (
+        document.activeElement instanceof HTMLButtonElement &&
+        buttons.includes(document.activeElement)
+      ) {
+        document.activeElement.click();
+      }
     }
   };
+
+  /**
+   * Releases are swallowed too — a game that acts on keyup (breakout, striker)
+   * must not see one while paused. Deliberately does nothing else: onKeydown owns
+   * Escape/Tab/activation, and re-running that on release would double-fire it.
+   */
+  const onKeyup = (event: KeyboardEvent): void => {
+    swallow(event);
+  };
+
   // Capture phase so the game underneath never sees keys while paused.
   window.addEventListener('keydown', onKeydown, { capture: true });
+  window.addEventListener('keyup', onKeyup, { capture: true });
 
   resume.focus();
 
   return {
     close() {
       window.removeEventListener('keydown', onKeydown, { capture: true });
+      window.removeEventListener('keyup', onKeyup, { capture: true });
       unsubscribe();
       backdrop.remove();
       previousFocus?.focus();
