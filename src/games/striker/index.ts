@@ -859,6 +859,9 @@ export async function createStrikerGame(
 
     pause() {
       loop.stop();
+      // The overlay swallows the keyup, so a key held at the moment of pausing
+      // would otherwise still read as down on resume and keep aiming.
+      inputState.aimDirection = 0;
       if (currentScene.type !== 'menu') sfx.stopRadio();
     },
 
