@@ -335,6 +335,22 @@ milestone exists to stop that drift.
 *Checkpoint M5: J confirms the browser-tab title + favicon + theme-color match
 Play Base and the README reads correctly. `npm run check` green. Commit
 `feat(brand): favicon, metadata & README for Play Base`.*
+> ✅ **M5 done 2026-07-15.** `public/favicon.svg` fully redrawn: rounded dark
+> background (`#0b0c14`), a violet (`#7c5cff`) 5-point star, lime (`#c6ff3d`)
+> center dot — a simplified geometric mark echoing the M4 bespoke-cursor star,
+> not a shrink of the detailed `public/logo.svg` illustration (J's call, asked
+> directly: a faithful shrink of the shipped logo risked losing definition at
+> 16–32px; simplified mark chosen for legibility). `index.html`: `<title>` →
+> "Play Base", `theme-color` → `#0b0c14` (`--bg`), meta description renamed.
+> `README.md`: h1 → "Play Base", intro sentence folds in the name; rest of the
+> file (games table, scripts, architecture, status, tech stack) needed no
+> changes — checked in full, no other old-name references existed. Done
+> directly (no executor dispatch), per J's explicit instruction for this
+> milestone. `npm run check` green (267 tests) run once after the edits;
+> re-read all three changed files in full to confirm. `git status --short`
+> showed exactly `public/favicon.svg`, `index.html`, `README.md` modified,
+> nothing else. J confirmed the browser tab title, favicon, and README read
+> correctly. No deviations.
 
 **M6 — Final gate.** `npm run check` green; J runs **Lighthouse (mobile)** and
 confirms **Perf ≥ 95, A11y 100**; full regression play of all five games; verify
@@ -378,7 +394,10 @@ milestone's closing commit — this section accumulates.*
 - **Favicon / `theme-color` / `<title>` drift silently.** `79b152` moved the
   palette to violet/lime but left `public/favicon.svg` (`#0d0e12` blue/green),
   `index.html` `theme-color` (`#0d0e12`), and the `<title>` on the old identity.
-  M5 exists precisely to close this — don't forget any of the four.
+  M5 exists precisely to close this — don't forget any of the four. **✅ Fixed
+  at M5 (2026-07-15)** — favicon redrawn (violet/lime star), `theme-color` →
+  `#0b0c14`, `<title>` → "Play Base"; README h1/intro (the fourth drifted
+  element) fixed alongside.
 - **`overlay.test.ts` asserts the literal `Best: 42`** (and `Best: 7`). If M3
   changes overlay-bar text/markup, update the test to the new truth; never
   weaken it just to stay green.
