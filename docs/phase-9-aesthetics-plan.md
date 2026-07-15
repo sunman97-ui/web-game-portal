@@ -209,6 +209,16 @@ currently loads Space Grotesk + Inter). Add `public/fonts/LICENSES.md`
 *Checkpoint M2: J confirms (a) fonts render, (b) DevTools Network shows **zero**
 requests to any font CDN with cache disabled, (c) reported font payload vs §0.3.
 `npm run check` green. Commit `feat(shell): self-host Sora + Inter, drop remote font import`.*
+> ✅ **M2 done 2026-07-15.** Removed the `fonts.googleapis.com` `@import`
+> (`theme.css:3`); added five `@font-face` rules (Inter 400/600/700, Sora 700/800,
+> all `font-display: swap`) pointing at latin-subset woff2 vendored in
+> `public/fonts/`; `--font-display` now `'Sora'`. Weights derived from actual CSS
+> usage (the previously-imported Inter 500 / Space Grotesk were unused → dropped).
+> Payload **100 KB** (102,464 B) vs the ≲150 KB gate. `public/fonts/LICENSES.md`
+> added (Sora + Inter, SIL OFL 1.1, via google-webfonts-helper, J-confirmed).
+> Executor-implemented, independently verified: no residual googleapis/Space
+> Grotesk/`@import` left in `src/`; `npm run check` green (267 tests). J confirmed
+> fonts render with **zero** font-CDN calls (Network tab, cache disabled).
 
 **M3 — Apply the Play Base identity to the in-app UI (header, hero, catalogue,
 overlay/stage chrome).** Finalize the palette (VOLTA hexes) + type (Sora display /
@@ -347,6 +357,21 @@ recorded here with the approving checkpoint.*
 - **2026-07-15 (M1) — light theme: possible future add.** The chosen Play Base
   identity is dark-only (VOLTA palette). Option C's structure keeps a light theme
   feasible; not built in Phase 9 (out of scope), notable if wanted later.
+- **2026-07-15 (found during M2) — games clipped at the bottom on wide/full
+  screens (regression from `79b152`); target M3.** J noticed the game (e.g.
+  breakout's paddle) is cut off at the bottom at full-screen width, but renders
+  fully when the window is narrowed. Cause: `.stage-frame` is `width: 100%` +
+  inline `aspect-ratio` + `max-height: 80vh` + `overflow: hidden`, with
+  `.stage-container { height: 100% }` (the canvas) filling it. When the
+  width-derived height (`width ÷ aspectRatio`) exceeds 80vh, the frame is clamped
+  to 80vh but the container/canvas resolve to the taller aspect height, so
+  `overflow: hidden` crops the bottom. `79b152` widened `#app` `max-width`
+  1080→1240px, pushing the derived height past 80vh at full-screen width where it
+  previously (just) fit — hence "since the first commit of this branch". Affects
+  the `4/3` games most; striker (`16/9`) far less. **✅ Fixed 2026-07-15** (J asked
+  to fix now, not defer): `stage.ts` sets `frame.style.maxWidth = calc(80vh *
+  aspectRatio)` next to the existing inline `aspectRatio`, capping width by the
+  80vh budget so the aspect-ratio height can never exceed it — no clamp, no crop.
 
 ## 6. Definition of done (mirror at PR)
 
