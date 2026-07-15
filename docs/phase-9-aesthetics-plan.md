@@ -67,17 +67,19 @@ route (the shell title and the hero title are both `<h1>`).
      font payload lean (target ≲ 150 KB across all faces/weights shipped). Report
      the number at the M2 checkpoint.
    - **Tile art adds zero image assets** (procedural restyle — see §1).
-   - **Animated background is CSS-only** (no asset); the **bespoke cursor** is
-     inline SVG/data-URI or a tiny vendored asset — keep it small. Neither may
-     regress Perf/A11y, and both honour `prefers-reduced-motion`.
+   - **Bespoke cursor** is inline SVG/data-URI or a tiny vendored asset — keep
+     it small. Must not regress Perf/A11y, and honour `prefers-reduced-motion`
+     where relevant. (The animated-background line of this gate is moot — the
+     feature was reverted at M4, 2026-07-15; see §1/§5.)
 
 4. **Lifecycle:** no new disposables this phase. The identity work is pure
    presentation — `hero.ts` renders an `<a>` (no listeners/RAF), CSS adds no
    runtime resources. `tests/lifecycle.test.ts` and the striker disposal tests
    are expected to remain **unchanged**; if any milestone would add a listener,
-   timer, or RAF, STOP and flag it — that is a scope change. The M4 animated
-   background is therefore **CSS-only** by decision (no JS/RAF); the bespoke
-   cursor is CSS as well — neither adds a disposable.
+   timer, or RAF, STOP and flag it — that is a scope change. The M4 bespoke
+   cursor is **CSS-only** by decision (no JS/RAF) — no disposable added. (The
+   animated background, also planned CSS-only, was reverted at M4 before
+   landing — see §1/§5 — so this constraint was never tested against it.)
 
 5. **No autonomous asset/binary fetching.** J downloads all binaries. Fonts
    (`woff2`) and any logo/image binaries are assets: when one is needed, STOP and
@@ -126,9 +128,14 @@ route (the shell title and the hero title are both `<h1>`).
   deferred, §5). **Glow:** restrained — the palette carries the vibrancy, the
   layout stays premium (not A's nightclub-maximal glow).
 - **Animated homepage background = CSS-only** (added to Phase 9 per J,
-  2026-07-15). The home/catalogue ambient background is pure CSS (gradients +
-  keyframes), no JS/RAF, so §0.4's *no new disposables* holds; it honours
-  `prefers-reduced-motion` and must not regress the Perf/A11y gates. Built at M4.
+  2026-07-15). The home/catalogue ambient background was to be pure CSS
+  (gradients + keyframes), no JS/RAF, so §0.4's *no new disposables* would
+  hold; it was to honour `prefers-reduced-motion` and not regress the
+  Perf/A11y gates. Built at M4, then **✅ reverted at M4 (2026-07-15)** — a
+  `z-index: -1` stacking-context bug (§4) meant the drifting gradient didn't
+  render as expected, a fix attempt (`isolation: isolate`) still didn't fix
+  it on re-check, and J chose to drop the feature from scope rather than keep
+  debugging. See §5 for the revisit trigger.
 - **Bespoke cursor = CSS** (added to Phase 9 per J, 2026-07-15). A custom cursor
   via CSS `cursor:` (inline SVG/data-URI, or a small asset vendored under
   `public/`), with a sensible fallback; must not harm usability or the A11y gate.
@@ -278,6 +285,46 @@ of interactive affordance or the focus ring. Both must hold the Perf/A11y gates.
 when the OS reduced-motion flag is set, (b) the cursor works across tiles /
 buttons / inputs with the focus ring intact. `npm run check` green. Commit
 `feat(shell): ambient background + bespoke cursor`.*
+> ✅ **M4 done 2026-07-15 — cursor shipped; background reverted (J's call).**
+> Bespoke cursor: a self-authored white 5-point star (data-URI SVG, `viewBox 0
+> 0 24 24`) on `body` (global, both routes), swapping to lime `--accent-2` on
+> `a:hover, button:hover` — one pair of selectors covers tiles, hero CTA,
+> chips, header, overlay bar, and pause-menu buttons, no per-class rules
+> needed. `.catalogue-search` keeps `cursor: text` (a custom cursor image
+> suppresses the browser's text-field heuristic, so the override was
+> necessary); `.stage-container` keeps `cursor: auto` so games control their
+> own cursor during play — same opt-out pattern as the existing
+> `.stage-container:focus { outline: none }`. J steered both the shape (asked
+> directly: logo's jagged sparkle motif vs. classic 5-point star → **classic
+> 5-point**) and the colors (white at rest, lime on hover, "like the logo
+> star") before implementation.
+>
+> **Animated background: attempted, then reverted.** Built as a
+> `body.home::before` pseudo-element (`position: fixed; z-index: -1`) carrying
+> the existing two ambient radial gradients off `body`, driven by a new
+> `@keyframes ambient-drift`, scoped to the home route via a `body.home` class
+> toggled in `main.ts`'s `showRoute()`, with a `prefers-reduced-motion` static
+> fallback. First playtest: "no blobs visibly drifting" — root cause (§4):
+> `body` never established its own stacking context, so the pseudo's
+> `z-index: -1` escaped to the document root instead of scoping behind
+> `body`'s own content, and the opaque `--bg` color painted over the
+> gradient. Fix attempt (`isolation: isolate` on `body`) still didn't produce
+> the expected result on re-check; J decided to drop the feature entirely
+> rather than keep debugging it. Fully reverted: `body.home::before`,
+> `@keyframes ambient-drift`, its reduced-motion addition, the `isolation:
+> isolate` workaround, and the `body.home` class toggle in `main.ts`. Both
+> `body`'s background and `main.ts` are back to byte-identical with the M3
+> baseline. See §5 for the revisit trigger.
+>
+> Independently verified at every step (initial build, star-shape revision,
+> `isolation` fix attempt, final revert): `npm run check` green throughout
+> (267 tests, zero test-file changes — pure CSS + one now-reverted class
+> toggle, no new disposables); `git status`/`git diff` confirmed only
+> `src/main.ts` and `src/shell/theme.css` touched each time, and `src/main.ts`
+> is now a zero-diff no-op. J confirmed via live playtest: star cursor correct
+> (white at rest, lime on hover, text I-beam on search, native cursor on the
+> game canvas, focus ring untouched); background confirmed back to the static,
+> non-animated M3 look on both routes.
 
 **M5 — Brand the document shell: favicon, metadata, README.** Redraw
 `public/favicon.svg` to the Play Base logo/palette (violet/lime geometric mark);
@@ -343,6 +390,21 @@ milestone's closing commit — this section accumulates.*
 - **`hero.ts` picks the featured game by `PRIORITY_TAGS` (`3d`, `sports`), else
   `entries[0]`.** Pure presentation, no new data source. Leave the selection
   logic alone unless the chosen identity explicitly calls for a change.
+- **A negative `z-index` on a `position: fixed` pseudo-element needs its
+  parent to own a stacking context, or it can render behind the parent's own
+  background instead of just behind the parent's content.** Hit at M4: `body {
+  background: var(--bg); }` plus `body.home::before { position: fixed;
+  z-index: -1; ... }` — `body` never established its own stacking context (no
+  `position`/`transform`/`opacity`/`isolation` set on it), so the pseudo's
+  negative z-index scoped to the document root instead of to `body`, and the
+  animated gradient didn't render visibly. Attempted fix — `isolation:
+  isolate;` on `body` (scopes the stacking context with no other layout side
+  effects) — still didn't produce the expected result on re-check; the
+  feature was dropped (§5) rather than debugged further. **If a future
+  decorative negative-z-index layer is added anywhere in the shell:** give its
+  parent `isolation: isolate` (or `position: relative; z-index: 0;`) *from the
+  start*, and confirm the layer is visually present *before* building
+  animation on top of it.
 
 ## 4b. Known non-issues / already decided (do not report or "fix")
 
@@ -403,6 +465,20 @@ recorded here with the approving checkpoint.*
   to fix now, not defer): `stage.ts` sets `frame.style.maxWidth = calc(80vh *
   aspectRatio)` next to the existing inline `aspectRatio`, capping width by the
   80vh budget so the aspect-ratio height can never exceed it — no clamp, no crop.
+- **2026-07-15 (M4) — animated homepage background: reverted, not deferred to
+  a target milestone; revisit trigger only.** J added a CSS-only drifting-blobs
+  background to Phase 9 scope at M1 (§1); it was built at M4 but didn't render
+  visibly due to a `z-index`/stacking-context bug (§4); a fix attempt
+  (`isolation: isolate`) still didn't produce the expected result on re-check;
+  J chose to drop it entirely rather than keep debugging. Fully reverted —
+  `body`'s background and `main.ts` are back to the exact M3 baseline. **Not**
+  scheduled for a future milestone. **Revisit trigger:** if this direction is
+  wanted again, apply `isolation: isolate` (or equivalent stacking-context
+  scoping) to `body` from the first commit rather than retrofitting it, and
+  confirm the gradient is visually present *before* layering the
+  `@keyframes` animation on top — isolate the stacking-context correctness
+  from the motion/keyframe design so a re-attempt doesn't repeat the same
+  failure mode.
 
 ## 6. Definition of done (mirror at PR)
 
