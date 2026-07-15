@@ -3,6 +3,7 @@ import { ShellAudioBus } from './platform/audio';
 import { buildRegistry } from './platform/registry';
 import { createShellStorage } from './platform/storage';
 import { renderCatalogue } from './shell/catalogue';
+import { pickFeatured, renderHero } from './shell/hero';
 import {
   openPauseMenu,
   renderOverlayBar,
@@ -82,10 +83,17 @@ window.addEventListener('keydown', (event) => {
 
 function renderHomeHeader(): void {
   header.innerHTML = '';
+  const logo = document.createElement('img');
+  logo.className = 'shell-logo';
+  logo.src = '/logo.svg';
+  logo.alt = '';
+  logo.width = 42;
+  logo.height = 42;
+  logo.setAttribute('aria-hidden', 'true');
   const title = document.createElement('h1');
   title.className = 'shell-title';
-  title.textContent = 'Web Game Portal';
-  header.append(title);
+  title.textContent = 'Play Base';
+  header.append(logo, title);
 }
 
 function showRoute(route: Route): void {
@@ -120,7 +128,19 @@ function showRoute(route: Route): void {
   }
 
   renderHomeHeader();
-  renderCatalogue(view, registry.entries, {
+  view.innerHTML = '';
+
+  const featured = pickFeatured(registry.entries);
+  if (featured) renderHero(view, featured);
+
+  const sectionTitle = document.createElement('h2');
+  sectionTitle.className = 'catalogue-section-title';
+  sectionTitle.textContent = 'Browse by genre';
+  view.append(sectionTitle);
+
+  const catalogueHost = document.createElement('div');
+  view.append(catalogueHost);
+  renderCatalogue(catalogueHost, registry.entries, {
     getBest: (gameId) => shellStorage.get<number>(bestScoreKey(gameId)) ?? 0,
     focusGameId: lastPlayedId,
   });

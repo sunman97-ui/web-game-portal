@@ -1,8 +1,8 @@
-# Web Game Portal
+# Play Base
 
-A modern, Miniclip-style web game portal: browse a catalogue of small games
-and play instantly in the browser — no installs, no accounts. Built with
-Vite + TypeScript, no UI framework, static hosting only.
+**Play Base** is a modern, Miniclip-style web game portal: browse a catalogue
+of small games and play instantly in the browser — no installs, no accounts.
+Built with Vite + TypeScript, no UI framework, static hosting only.
 
 The core design goal: **adding a game touches zero shell code.** Drop a
 folder into `src/games/`, implement a small contract, and it appears in the

@@ -107,7 +107,7 @@ export function renderCatalogue(
       const art = document.createElement('div');
       art.className = 'tile-art';
       const hue = accentHue(manifest.id);
-      art.style.background = `linear-gradient(135deg, hsl(${hue} 65% 22%), hsl(${(hue + 40) % 360} 70% 12%))`;
+      art.style.background = `linear-gradient(155deg, hsl(${hue} 55% 38%), hsl(${hue} 45% 20%))`;
       art.textContent = manifest.title.charAt(0).toUpperCase();
       art.setAttribute('aria-hidden', 'true');
 
@@ -117,11 +117,21 @@ export function renderCatalogue(
       title.textContent = manifest.title;
       const description = document.createElement('p');
       description.textContent = manifest.description;
-      const meta = document.createElement('p');
+
+      const meta = document.createElement('div');
       meta.className = 'tile-meta';
+      const tagsSpan = document.createElement('span');
+      tagsSpan.className = 'tile-meta-tags';
+      tagsSpan.textContent = manifest.tags.join(' · ');
+      meta.append(tagsSpan);
+
       const best = deps.getBest(manifest.id);
-      meta.textContent =
-        manifest.tags.join(' · ') + (best > 0 ? `  ·  Best: ${best}` : '');
+      if (best > 0) {
+        const bestSpan = document.createElement('span');
+        bestSpan.className = 'tile-meta-best';
+        bestSpan.textContent = `Best ${best}`;
+        meta.append(bestSpan);
+      }
 
       body.append(title, description, meta);
       tile.append(art, body);

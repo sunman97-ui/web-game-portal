@@ -120,6 +120,10 @@ export function createStage(host: HTMLElement, deps: StageDeps): Stage {
     const frame = document.createElement('div');
     frame.className = 'stage-frame';
     frame.style.aspectRatio = String(manifest.aspectRatio);
+    // Cap width by the 80vh height budget (theme.css .stage-frame max-height) so
+    // the aspect-ratio height can't exceed it and get cropped by overflow:hidden
+    // on wide screens (e.g. breakout's paddle disappearing at full width).
+    frame.style.maxWidth = `calc(80vh * ${manifest.aspectRatio})`;
     frame.textContent = 'Loading…';
     host.append(frame);
 
