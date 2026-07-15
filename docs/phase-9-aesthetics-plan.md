@@ -38,7 +38,8 @@ route (the shell title and the hero title are both `<h1>`).
      genuinely requires a markup/text change; prefer CSS-only via `theme.css`.
    - `index.html` — `<title>`, `theme-color`, meta description.
    - `public/favicon.svg`, `public/fonts/**` (new), `public/fonts/LICENSES.md`
-     (new).
+     (new), and any bespoke-cursor asset under `public/` (+ its LICENSES row) if
+     the cursor needs a binary rather than inline SVG.
    - `README.md` — name + intro.
    - `tests/overlay.test.ts` — **only** if an overlay text/markup change forces
      it (keep the assertion honest; do not weaken it to pass).
@@ -66,12 +67,17 @@ route (the shell title and the hero title are both `<h1>`).
      font payload lean (target ≲ 150 KB across all faces/weights shipped). Report
      the number at the M2 checkpoint.
    - **Tile art adds zero image assets** (procedural restyle — see §1).
+   - **Animated background is CSS-only** (no asset); the **bespoke cursor** is
+     inline SVG/data-URI or a tiny vendored asset — keep it small. Neither may
+     regress Perf/A11y, and both honour `prefers-reduced-motion`.
 
 4. **Lifecycle:** no new disposables this phase. The identity work is pure
    presentation — `hero.ts` renders an `<a>` (no listeners/RAF), CSS adds no
    runtime resources. `tests/lifecycle.test.ts` and the striker disposal tests
    are expected to remain **unchanged**; if any milestone would add a listener,
-   timer, or RAF, STOP and flag it — that is a scope change.
+   timer, or RAF, STOP and flag it — that is a scope change. The M4 animated
+   background is therefore **CSS-only** by decision (no JS/RAF); the bespoke
+   cursor is CSS as well — neither adds a disposable.
 
 5. **No autonomous asset/binary fetching.** J downloads all binaries. Fonts
    (`woff2`) and any logo/image binaries are assets: when one is needed, STOP and
@@ -108,10 +114,25 @@ route (the shell title and the hero title are both `<h1>`).
   `:root` custom properties). Structural/markup changes stay minimal and live in
   the shell files that already own them (`main.ts` header, `hero.ts` hero,
   `catalogue.ts` tiles). Games and platform own nothing here.
-- **Chosen identity (filled at M1):** name `⟨TBD-M1⟩` · palette `⟨TBD-M1 hexes:
-  bg/panel/border/text/muted/accent/accent-2/danger⟩` · display font
-  `⟨TBD-M1⟩` · body font `⟨TBD-M1⟩` · logo direction `⟨TBD-M1⟩` · tile-art
-  direction `⟨TBD-M1⟩`.
+- **Chosen identity (locked at M1, 2026-07-15): "Play Base".** PLAYDECK's
+  restrained/premium structure (option C) recoloured to VOLTA's palette (option
+  A). **Name:** Play Base. **Palette (dark-only):** bg `#0b0c14` · bg-raised
+  `#14141f` · panel `#181a2e` · border `#2c2c40` · text `#f5f4fb` · muted
+  `#a09dc2` · accent `#7c5cff` (violet) · accent-2 `#c6ff3d` (lime) · accent-glow
+  `rgba(124,92,255,0.35)` · danger `#ff5e5e`. **Display font:** Sora (700).
+  **Body font:** Inter. **Logo:** minimal geometric mark (C), in the violet/lime
+  palette. **Tile art:** quiet procedural restyle — single-hue gradient, fine
+  borders, refined monogram, subtle hover lift (C's restraint; per-game image art
+  deferred, §5). **Glow:** restrained — the palette carries the vibrancy, the
+  layout stays premium (not A's nightclub-maximal glow).
+- **Animated homepage background = CSS-only** (added to Phase 9 per J,
+  2026-07-15). The home/catalogue ambient background is pure CSS (gradients +
+  keyframes), no JS/RAF, so §0.4's *no new disposables* holds; it honours
+  `prefers-reduced-motion` and must not regress the Perf/A11y gates. Built at M4.
+- **Bespoke cursor = CSS** (added to Phase 9 per J, 2026-07-15). A custom cursor
+  via CSS `cursor:` (inline SVG/data-URI, or a small asset vendored under
+  `public/`), with a sensible fallback; must not harm usability or the A11y gate.
+  Built at M4.
 - **Licensing:** every self-hosted font gets a `public/fonts/LICENSES.md` row
   (source, license, date) before its commit — subject to §0.6.
 
@@ -164,47 +185,77 @@ judge it. **No app code changes in M1.**
 §1 "Chosen identity", and record any font-download instructions J will action in
 M2. Commit `docs(phase9): record selected identity ⟨name⟩` (guide-only change).
 STOP — do not start implementing until J confirms the recorded selection.*
+> ✅ **M1 done 2026-07-15.** Identity locked: **"Play Base"** — PLAYDECK's
+> restrained structure (option C) on VOLTA's violet/lime palette (option A),
+> dark-only; display **Sora** (700), body **Inter**; minimal geometric logo;
+> quiet procedural tiles; restrained glow. Presented as an interactive Artifact
+> (three directions — VOLTA / COIN CLUB / PLAYDECK — each on real UI mockups); J
+> chose C-structure + A-palette and named it **Play Base**. **Scope added by J:**
+> a CSS-only animated homepage background + a bespoke cursor → new **M4**; the old
+> favicon/metadata/README milestone → **M5**; final gate → **M6**. **Deferred to
+> §5:** per-game title/thumbnail art (its own future mini-plan — needs a discovery
+> convention to keep contract-v1 frozen) and a light theme. §1, §0.3/§0.4, §4b,
+> §5 and the milestone list were updated to match. Guide-only change; no app code
+> touched (M1 checkpoint report: `npm run check` N/A — no app code).
 
-**M2 — Self-host fonts, remove remote `@import`.** With the fonts now known:
-STOP and give J exact download instructions (family, weights, latin subset,
-`woff2`, target `public/fonts/…`) per §0.5. Once J has placed the files: add
-`@font-face` blocks (`font-display: swap`) and point `--font-display` / the base
-`font-family` at them in `theme.css`; **delete** the `fonts.googleapis.com`
-`@import` (`theme.css:3`). Add `public/fonts/LICENSES.md` (J-confirmed).
+**M2 — Self-host fonts, remove remote `@import`.** Fonts are **Sora** (700,
+display) and **Inter** (body) — both OFL. STOP and give J exact download
+instructions (family, weights, latin subset, `woff2`, target `public/fonts/…`)
+per §0.5. Once J has placed the files: add `@font-face` blocks (`font-display:
+swap`) and point `--font-display` at Sora and the base `font-family` at Inter in
+`theme.css`; **delete** the `fonts.googleapis.com` `@import` (`theme.css:3`, which
+currently loads Space Grotesk + Inter). Add `public/fonts/LICENSES.md`
+(J-confirmed).
 *Checkpoint M2: J confirms (a) fonts render, (b) DevTools Network shows **zero**
 requests to any font CDN with cache disabled, (c) reported font payload vs §0.3.
-`npm run check` green. Commit `feat(shell): self-host ⟨fonts⟩, drop remote font import`.*
+`npm run check` green. Commit `feat(shell): self-host Sora + Inter, drop remote font import`.*
 
-**M3 — Apply identity to the in-app UI (header, hero, catalogue, overlay/stage
-chrome).** Finalize palette + type in `theme.css`; implement the chosen **logo**
-(`.shell-logo`) and, if renamed, the header text (`main.ts`); restyle tiles per
-the chosen tile-art direction (`catalogue.ts` `.tile-art` / `.tile-meta`);
-harmonize overlay + stage chrome colors (CSS-first). **Fix the duplicate `<h1>`
-(§4):** exactly one `<h1>` on the home route — demote the hero title to `<h2>`
-(or restructure so the hero title is the sole page `<h1>` and the shell wordmark
-is not an `<h1>`), keeping a valid heading order with the existing "Browse by
-genre" `<h2>`. If any overlay text/markup changes, update `tests/overlay.test.ts`
-to match the new truth (do not weaken the `Best: 42` assertion — keep it
-accurate).
+**M3 — Apply the Play Base identity to the in-app UI (header, hero, catalogue,
+overlay/stage chrome).** Finalize the palette (VOLTA hexes) + type (Sora display /
+Inter body) in `theme.css`; rename the header wordmark to **"Play Base"**
+(`main.ts:91`) and implement the **minimal geometric logo** (`.shell-logo`);
+restyle tiles to the **quiet/restrained** direction (`catalogue.ts` `.tile-art` /
+`.tile-meta` — C's fine-border, single-hue-gradient, refined-monogram look, **not**
+A's heavy neon glow); harmonize overlay + stage chrome colors (CSS-first). **Fix
+the duplicate `<h1>` (§4):** exactly one `<h1>` on the home route — demote the hero
+title to `<h2>` (or make the hero title the sole page `<h1>` and the shell wordmark
+not an `<h1>`), keeping a valid heading order with the existing "Browse by genre"
+`<h2>`. If any overlay text/markup changes, update `tests/overlay.test.ts` to
+match the new truth (do not weaken the `Best: 42` assertion — keep it accurate).
+Per-game image/title art is **out** this phase (§5) — tiles stay procedural.
 *Checkpoint M3: J plays through all five games from the catalogue; verifies
-heading order / focus ring / reduced-motion still hold and the identity reads
-consistently in-app. `npm run check` green. Commit `feat(shell): apply ⟨name⟩
-identity to catalogue, hero & chrome`.*
+heading order / focus ring / reduced-motion still hold and the Play Base identity
+reads consistently in-app. `npm run check` green. Commit `feat(shell): apply Play
+Base identity to catalogue, hero & chrome`.*
 
-**M4 — Brand the document shell: favicon, metadata, README.** Redraw
-`public/favicon.svg` to the chosen logo/palette; update `index.html` `<title>`
-and `theme-color` (to the new `--bg`) and the meta description if the name
-changed; update `README.md` h1 + intro to the new name/identity. These are the
-elements that drifted after `79b152` — this milestone exists to stop that drift.
-*Checkpoint M4: J confirms the browser-tab title + favicon + theme-color match
-the new identity and the README reads correctly. `npm run check` green. Commit
-`feat(brand): favicon, metadata & README for ⟨name⟩`.*
+**M4 — Ambient homepage background + bespoke cursor.** Add a **CSS-only** animated
+background to the home/catalogue route (gradients + keyframes in `theme.css`; no
+JS, no RAF — this keeps §0.4's *no new disposables* true), gated behind
+`prefers-reduced-motion: reduce` with a static fallback. Add the **bespoke cursor**
+via CSS `cursor:` (inline SVG/data-URI, or a small asset vendored under `public/`
+— if a binary asset is needed, STOP and give J exact creation/download
+instructions per §0.5, plus a LICENSES row), with a standard fallback and no loss
+of interactive affordance or the focus ring. Both must hold the Perf/A11y gates.
+*Checkpoint M4: J confirms (a) the background reads well and shows **no motion**
+when the OS reduced-motion flag is set, (b) the cursor works across tiles /
+buttons / inputs with the focus ring intact. `npm run check` green. Commit
+`feat(shell): ambient background + bespoke cursor`.*
 
-**M5 — Final gate.** `npm run check` green; J runs **Lighthouse (mobile)** and
+**M5 — Brand the document shell: favicon, metadata, README.** Redraw
+`public/favicon.svg` to the Play Base logo/palette (violet/lime geometric mark);
+update `index.html` `<title>` → "Play Base", `theme-color` → the new `--bg`
+(`#0b0c14`), and the meta description for the new name; update `README.md` h1 +
+intro to "Play Base". These are the elements that drifted after `79b152` — this
+milestone exists to stop that drift.
+*Checkpoint M5: J confirms the browser-tab title + favicon + theme-color match
+Play Base and the README reads correctly. `npm run check` green. Commit
+`feat(brand): favicon, metadata & README for Play Base`.*
+
+**M6 — Final gate.** `npm run check` green; J runs **Lighthouse (mobile)** and
 confirms **Perf ≥ 95, A11y 100**; full regression play of all five games; verify
 `git diff` outside §0.1 scope is empty; write back this doc's markers, §4 sharp
 edges, and §5; mirror the Definition of Done (§6) at the PR.
-*Checkpoint M5: all gates green + Lighthouse confirmed. Open the PR to `main`
+*Checkpoint M6: all gates green + Lighthouse confirmed. Open the PR to `main`
 (merge commit, per PLAN.md §4). PR merges only with CI green at a J-approved
 checkpoint.*
 
@@ -212,14 +263,15 @@ checkpoint.*
 
 1. `npm run check` result (typecheck + lint + test) — run it **last**, after all
    writes (N/A for M0/M1 which touch no app code; say so).
-2. Budget numbers vs §0.3 — font payload (M2+), and at M5 the Lighthouse Perf/A11y
+2. Budget numbers vs §0.3 — font payload (M2+), and at M6 the Lighthouse Perf/A11y
    figures J reports.
 3. Changed files, one line each. Verify by **re-reading the files** (including
    tails), not `git diff` alone.
 4. Deviations from this guide, each justified — or "none". Undisclosed deviations
    fail the checkpoint.
 5. What J should specifically look at (e.g. M2: Network tab has no font-CDN call;
-   M3: only one `<h1>`; M4: tab title + favicon).
+   M3: only one `<h1>`; M4: no motion under reduced-motion + cursor works; M5: tab
+   title + favicon).
 Then STOP. No commits, pushes, or installs — J runs those.
 
 ## 4. Known sharp edges (do not rediscover)
@@ -240,7 +292,7 @@ milestone's closing commit — this section accumulates.*
 - **Favicon / `theme-color` / `<title>` drift silently.** `79b152` moved the
   palette to violet/lime but left `public/favicon.svg` (`#0d0e12` blue/green),
   `index.html` `theme-color` (`#0d0e12`), and the `<title>` on the old identity.
-  M4 exists precisely to close this — don't forget any of the four.
+  M5 exists precisely to close this — don't forget any of the four.
 - **`overlay.test.ts` asserts the literal `Best: 42`** (and `Best: 7`). If M3
   changes overlay-bar text/markup, update the test to the new truth; never
   weaken it just to stay green.
@@ -257,9 +309,13 @@ milestone's closing commit — this section accumulates.*
 
 - **Full career game not built this phase** — it is the renumbered **Phase 10**
   (optional), sequenced after Phase 9 per J. Not in scope here.
-- **Real per-game thumbnail images** — decided against for Phase 9 (procedural
-  tile restyle chosen). Revisit trigger: a future dedicated art pass or J's
-  request; would re-open the §3 WebP ≤ 50 KB asset budget + LICENSES rows.
+- **Per-game title/thumbnail art (WebP)** — J intends to add this (2026-07-15) but
+  it is **deferred out of Phase 9** to its own mini-plan (logged §5). Beyond the §3
+  WebP ≤ 50 KB budget + LICENSES rows, it needs a **discovery convention** (e.g.
+  the shell auto-globs `games/<id>/thumbnail.webp`) so contract-v1 stays frozen and
+  "adding a game touches zero shell code" survives — a manifest thumbnail field
+  would be a contract change and is out of bounds. Phase 9 ships the procedural
+  tile restyle; title art comes later.
 - **PWA / offline support** — out of scope (PLAN.md §8 assumption). Self-hosting
   fonts happens to help offline but this phase makes **no** PWA commitment.
 - **`79b152`'s vibrant palette** is a *candidate*, not the decision — it competes
@@ -281,6 +337,16 @@ recorded here with the approving checkpoint.*
   `PLAN.md`; fix these in a later doc-accuracy sweep (target: a standalone
   housekeeping commit or the Phase 9 closing doc sweep). Note `CLAUDE.md:17` is an
   operative agent rule, so it is the highest-priority of the three.
+- **2026-07-15 (M1) — per-game title/thumbnail art (WebP): deferred to its own
+  mini-plan (J).** J intends per-game title art but chose the procedural tile
+  restyle for Phase 9. Deferred because it re-opens the asset budget (WebP ≤ 50 KB
+  + LICENSES) and, more importantly, needs a shell **discovery convention** (glob
+  `games/<id>/thumbnail.webp` or similar) to add art without a contract-v1
+  manifest change and without breaking "adding a game touches zero shell code".
+  Target: a dedicated future guide, not Phase 9. See §4b.
+- **2026-07-15 (M1) — light theme: possible future add.** The chosen Play Base
+  identity is dark-only (VOLTA palette). Option C's structure keeps a light theme
+  feasible; not built in Phase 9 (out of scope), notable if wanted later.
 
 ## 6. Definition of done (mirror at PR)
 
