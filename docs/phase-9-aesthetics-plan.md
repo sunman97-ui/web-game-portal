@@ -1,6 +1,8 @@
 # Aesthetics & Branding — Implementation Guide (Phase 9)
 
-**Status:** Living while the phase is in flight → mark Closed at the phase gate.
+**Status:** Closed 2026-07-15 — Phase 9 done. All six milestones (M0–M6) shipped
+and independently verified; see M6's checkpoint marker below for the final gate
+results.
 **Audience:** the implementing agent. Follow exactly; where this doc and your
 judgement conflict, this doc wins — if it seems wrong, STOP and flag to J
 instead of improvising.
@@ -38,8 +40,10 @@ route (the shell title and the hero title are both `<h1>`).
      genuinely requires a markup/text change; prefer CSS-only via `theme.css`.
    - `index.html` — `<title>`, `theme-color`, meta description.
    - `public/favicon.svg`, `public/fonts/**` (new), `public/fonts/LICENSES.md`
-     (new), and any bespoke-cursor asset under `public/` (+ its LICENSES row) if
-     the cursor needs a binary rather than inline SVG.
+     (new), `public/logo.svg` (new — the M3 header logo mark; added
+     retroactively to this list at M6, see §5), and any bespoke-cursor asset
+     under `public/` (+ its LICENSES row) if the cursor needs a binary rather
+     than inline SVG.
    - `README.md` — name + intro.
    - `tests/overlay.test.ts` — **only** if an overlay text/markup change forces
      it (keep the assertion honest; do not weaken it to pass).
@@ -359,6 +363,23 @@ edges, and §5; mirror the Definition of Done (§6) at the PR.
 *Checkpoint M6: all gates green + Lighthouse confirmed. Open the PR to `main`
 (merge commit, per PLAN.md §4). PR merges only with CI green at a J-approved
 checkpoint.*
+> ✅ **M6 done 2026-07-15.** `npm run check` green (267 tests, typecheck + lint
+> clean). **Lighthouse (mobile): Perf 97, A11y 100** (Best Practices/SEO also
+> 100) — Perf ≥ 95 gate held (97 vs Phase 5's 99 baseline; small dip within
+> tolerance, no regression investigation needed since the gate itself is met).
+> J full-regression-played all five games (Snake, Breakout, Minesweeper,
+> Fishing, Striker) — pass: heading order, focus ring, `prefers-reduced-motion`,
+> and the star cursor (white/lime/I-beam/native-on-canvas) all held; zero
+> console errors. `git diff` outside §0.1 scope independently verified empty
+> two ways: (1) `git diff --stat main...HEAD` with every §0.1-listed path
+> (including the M6-amended `public/logo.svg` entry) excluded returned nothing,
+> bar the already-§5-approved `CLAUDE.md` exception; (2) frozen systems
+> (`src/games/**`, `src/platform/**`, `router.ts`/`registry.ts`/`filter.ts`)
+> confirmed byte-identical to `main` via `git diff --stat`. §0.1 amended at M6
+> to list `public/logo.svg` (a documentation-gap fix, not a scope violation —
+> see §5). §4/§5 write-backs complete as of this checkpoint. Status flipped to
+> **Closed** below (§6 Definition of Done mirrored). PR to `main` drafted next,
+> pending J's go-ahead to push/open it.
 
 ## 3. Checkpoint report format (mandatory at every STOP)
 
@@ -498,6 +519,15 @@ recorded here with the approving checkpoint.*
   `@keyframes` animation on top — isolate the stacking-context correctness
   from the motion/keyframe design so a re-attempt doesn't repeat the same
   failure mode.
+- **2026-07-15 (found at M6) — `public/logo.svg` was missing from §0.1's
+  permitted-scope list (documentation gap, not a violation).** M3 added
+  `public/logo.svg` (the J-designed header logo mark) and implemented it in
+  `.shell-logo`, exactly as M3's own text instructed ("implement the minimal
+  geometric logo") — but §0.1's file list was never updated to name the new
+  asset file, so the M6 "`git diff` outside §0.1 scope is empty" check would
+  have technically flagged it. J's call: add it to §0.1 retroactively rather
+  than log it as a standing exception, since it was always in-scope work, just
+  an incomplete scope list. §0.1 amended at M6.
 
 ## 6. Definition of done (mirror at PR)
 
