@@ -37,7 +37,7 @@ export function renderHero(root: HTMLElement, entry: GameEntry): void {
   badge.className = 'hero-badge';
   badge.textContent = 'Featured Game';
 
-  const title = document.createElement('h1');
+  const title = document.createElement('h2');
   title.className = 'hero-title';
   title.textContent = entry.manifest.title;
 

@@ -83,12 +83,16 @@ window.addEventListener('keydown', (event) => {
 
 function renderHomeHeader(): void {
   header.innerHTML = '';
-  const logo = document.createElement('div');
+  const logo = document.createElement('img');
   logo.className = 'shell-logo';
+  logo.src = '/logo.svg';
+  logo.alt = '';
+  logo.width = 42;
+  logo.height = 42;
   logo.setAttribute('aria-hidden', 'true');
   const title = document.createElement('h1');
   title.className = 'shell-title';
-  title.textContent = 'Web Game Portal';
+  title.textContent = 'Play Base';
   header.append(logo, title);
 }
 

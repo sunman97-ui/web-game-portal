@@ -237,6 +237,34 @@ Per-game image/title art is **out** this phase (§5) — tiles stay procedural.
 heading order / focus ring / reduced-motion still hold and the Play Base identity
 reads consistently in-app. `npm run check` green. Commit `feat(shell): apply Play
 Base identity to catalogue, hero & chrome`.*
+> ✅ **M3 done 2026-07-15.** Header wordmark renamed to "Play Base" (`main.ts:95`);
+> `.shell-logo` swapped from the CSS-drawn triangle mark to an `<img>` referencing
+> a new `public/logo.svg` — a J-designed mark (Gemini-generated, then hand-cleaned
+> live in-session: straightened bowed star edges, removed a cluster of stray
+> trace-noise micro-shapes, stripped an opaque background layer so it composites
+> transparently on the dark header). Catalogue tiles restyled to the quiet/
+> restrained direction (`catalogue.ts:110` — single-hue gradient replacing the old
+> two-tone hue-shifted one; `.tile-art` lost its heavy text-shadow; `.tile:hover`
+> cut from a `-6px` lift + `0 18px 44px` accent-glow bloom to a `-2px` lift + a
+> small neutral shadow). **Scope decision (J, from the M3 design-review artifact):**
+> the restrained-glow pass was extended beyond tiles to a "full restrained" pass —
+> `button:hover`'s ring, `.hero-cta`'s shadow, and the pause-menu ring were all
+> thinned/reduced alongside the tiles, not just the milestone's literal tile
+> bullet. Duplicate `<h1>` fixed per J's choice (Option A of two offered): the
+> header wordmark stays the page's sole `<h1>` (`main.ts:93`); the hero title
+> demotes to `<h2>` (`hero.ts:40`) — valid order into the existing "Browse by
+> genre" `<h2>`. Overlay/stage chrome needed no markup changes — `overlay.ts` and
+> `stage.ts` already source every color from `theme.css` variables, so
+> harmonization landed entirely in the shared `button`/`.pause-menu` glow rules;
+> `tests/overlay.test.ts` is correctly untouched (`Best: 42`/`Best: 7` assertions
+> intact). Independently verified via a second-opinion Explore pass: all M3
+> requirements confirmed done, no stray "Web Game Portal" strings, no leftover
+> heavy-glow values, tiles remain fully procedural (no image assets added).
+> `npm run check` green (267 tests). J confirmed via a full five-game playtest —
+> heading order, focus ring, and reduced-motion all held. **Noted, not fixed:** the
+> logo's fills (`#704de4`, `#d0f850`) are close-but-not-exact to the locked
+> `--accent`/`--accent-2` hexes — expected drift from AI generation; J saw it
+> render during playtest and accepted it as-is.
 
 **M4 — Ambient homepage background + bespoke cursor.** Add a **CSS-only** animated
 background to the home/catalogue route (gradients + keyframes in `theme.css`; no
@@ -298,7 +326,8 @@ milestone's closing commit — this section accumulates.*
   `<h1 class="shell-title">` (`main.ts:~90`) **and** `renderHero()` emits
   `<h1 class="hero-title">` (`hero.ts`). Two `<h1>`s + heading-order break the
   A11y gate. Fix in M3 — one `<h1>` per page, valid order with the existing
-  `<h2>` "Browse by genre".
+  `<h2>` "Browse by genre". **✅ Fixed at M3 (2026-07-15)** — wordmark stays the
+  page's sole `<h1>` (`main.ts:93`); hero title demoted to `<h2>` (`hero.ts:40`).
 - **Favicon / `theme-color` / `<title>` drift silently.** `79b152` moved the
   palette to violet/lime but left `public/favicon.svg` (`#0d0e12` blue/green),
   `index.html` `theme-color` (`#0d0e12`), and the `<title>` on the old identity.

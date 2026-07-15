@@ -107,7 +107,7 @@ export function renderCatalogue(
       const art = document.createElement('div');
       art.className = 'tile-art';
       const hue = accentHue(manifest.id);
-      art.style.background = `linear-gradient(135deg, hsl(${hue} 85% 55%), hsl(${(hue + 50) % 360} 80% 30%))`;
+      art.style.background = `linear-gradient(155deg, hsl(${hue} 55% 38%), hsl(${hue} 45% 20%))`;
       art.textContent = manifest.title.charAt(0).toUpperCase();
       art.setAttribute('aria-hidden', 'true');
 
