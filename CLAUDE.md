@@ -14,7 +14,7 @@
 
 ## Branching & publication (from Phase 7)
 
-- The repo is on GitHub as a **private** repository. Never configure Cloudflare Pages, GitHub Pages, or any deployment before Phase 10 — publishing is not deploying (PLAN.md §4).
+- The repo is on GitHub as a **private** repository. Never configure Cloudflare Pages, GitHub Pages, or any deployment before Phase 11 — publishing is not deploying (PLAN.md §4).
 - All work happens on short-lived branches off `main`, named per unit of work (e.g. `phase-7-extraction`). Never commit directly to `main`.
 - Branches merge to `main` only via GitHub PR, only at a J-approved checkpoint, only with CI green. Use merge commits (not squash) to preserve per-logical-unit history.
 - `main` is always the last approved, verified state. If a branch goes wrong, abandon it — never rewrite `main`.

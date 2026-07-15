@@ -346,7 +346,9 @@ recorded here with the approving checkpoint.*
   8" = the career game → Phase 10). J's call (2026-07-15): keep M0 scoped to
   `PLAN.md`; fix these in a later doc-accuracy sweep (target: a standalone
   housekeeping commit or the Phase 9 closing doc sweep). Note `CLAUDE.md:17` is an
-  operative agent rule, so it is the highest-priority of the three.
+  operative agent rule, so it is the highest-priority of the three. **✅
+  `CLAUDE.md:17` fixed 2026-07-15** ("before Phase 10" → "before Phase 11");
+  `phase-7-assessment.md` + `post-8a-hardening-plan.md` still deferred.
 - **2026-07-15 (M1) — per-game title/thumbnail art (WebP): deferred to its own
   mini-plan (J).** J intends per-game title art but chose the procedural tile
   restyle for Phase 9. Deferred because it re-opens the asset budget (WebP ≤ 50 KB
