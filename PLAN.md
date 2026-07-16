@@ -1,7 +1,7 @@
 # Web Game Portal — Implementation Plan
 
 **Date:** 2026-07-06
-**Status:** Approved 2026-07-06 · Phases 0–6 complete 2026-07-08 · contract frozen (contract-v1) · Phases 6–10 added 2026-07-07 · repo published to GitHub (private) + branch workflow adopted 2026-07-08 (§4) · Phase 7 complete (skip recorded) 2026-07-08 · Phase 8a added 2026-07-08 · Phase 8a complete 2026-07-13 (see docs/striker-visuals-plan.md) · Phase 8b complete 2026-07-13 (docs/striker-audio-plan.md) · post-8a hardening complete 2026-07-14 (docs/post-8a-hardening-plan.md) · phases renumbered 2026-07-15 (career game → Phase 10, Deploy → Phase 11) · Phase 9 (aesthetics & branding) in flight (docs/phase-9-aesthetics-plan.md)
+**Status:** Approved 2026-07-06 · Phases 0–6 complete 2026-07-08 · contract frozen (contract-v1) · Phases 6–10 added 2026-07-07 · repo published to GitHub (private) + branch workflow adopted 2026-07-08 (§4) · Phase 7 complete (skip recorded) 2026-07-08 · Phase 8a added 2026-07-08 · Phase 8a complete 2026-07-13 (see docs/striker-visuals-plan.md) · Phase 8b complete 2026-07-13 (docs/striker-audio-plan.md) · post-8a hardening complete 2026-07-14 (docs/post-8a-hardening-plan.md) · phases renumbered 2026-07-15 (career game → Phase 10, Deploy → Phase 11) · Phase 9 (aesthetics & branding) complete 2026-07-15 (docs/phase-9-aesthetics-plan.md; header previously said "in flight" — corrected 2026-07-16) · Pac-Man game added 2026-07-16 (contract-v1, zero shell changes)
 **Repo:** `C:\dev\web-game-portal` — standalone Git repo (split out of Cowork_Area); this file lives at its root as `PLAN.md` and is the source of truth
 **Decisions locked:** Vite + TypeScript (no UI framework) · engine-agnostic game contract · static hosting, no backend · v1 = shell + 4 games
 
@@ -78,6 +78,7 @@ web-game-portal/
 │       ├── breakout/
 │       ├── minesweeper/
 │       ├── fishing/
+│       ├── pac-man/             # classic maze chase (private maze.ts data module)
 │       └── striker/             # the 3D spike — deeper, all of it private to the folder
 │           ├── manifest.ts · index.ts · physics.ts · scenes.ts · ui.ts · audio.ts
 │           ├── logic/           # pure: career, match, shot, keeper, constants
@@ -92,7 +93,7 @@ web-game-portal/
     ├── storage.test.ts
     ├── lifecycle.test.ts        # mount→destroy leaves no listeners/RAF
     ├── overlay.test.ts · router.test.ts · catalogue-filter.test.ts · sound.test.ts
-    ├── <game>-logic.test.ts     # snake, breakout, minesweeper, fishing, template
+    ├── <game>-logic.test.ts     # snake, breakout, minesweeper, fishing, pac-man, template
     └── striker/                 # lifecycle/disposal + logic + render-unit tests
 ```
 
@@ -211,6 +212,8 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 **Post-8a hardening.** Added 2026-07-12, ✅ **Done 2026-07-14** — executed per `docs/post-8a-hardening-plan.md`, M0–M5 passed on branch `post-8a-hardening`. Not a phase: a correctness pass over the whole `src/` tree from a three-agent audit, run between 8b and Phase 9. Pause now blocks all keyboard input, presses and releases alike (the shell overlay's capture handler swallowed only Escape/Tab, so keys leaked into the running game; releases leaked until M4) and no longer cancels the browser's own shortcuts; `loop.ts` no longer leaves a dead RAF chain reporting alive after a throwing frame; `stage.ts` debounces window resize; striker guards OS key-repeat on the power press, `Number.isFinite()`-guards career counter deserialization, and clears its held-aim key on `pause()`; breakout's ball speed is capped below the tunnelling threshold; the `_template` bounce no longer flips direction every tick in a degenerate box. M5 was a documentation-accuracy sweep of every `.md` against the code (this file, `CLAUDE.md`, all of `docs/`) — see that doc's §5. 267 tests green; contract-v1 and striker physics byte-identical; chunk size unchanged. *Done when: per that doc's §6 — all M-gates passed, all five games regression-played with pause verified, PR merged with CI green.*
 
 **Phase 9 — Aesthetics & branding.** ✅ **Done 2026-07-15** — executed per `docs/phase-9-aesthetics-plan.md`, M0–M6 passed. Identity: **"Play Base"** — violet `#7c5cff` / lime `#c6ff3d` on dark `#0b0c14`, Sora (display) / Inter (body), a minimal geometric star-motif logo, quiet procedural catalogue tiles — applied across the header, hero, catalogue, overlay/stage chrome, favicon, `<title>`/`theme-color`, and README. Fonts self-hosted (100 KB payload, zero font-CDN calls). Bespoke star cursor shipped (CSS-only); a CSS-only animated homepage background was built at M4 but reverted after a stacking-context bug (`z-index`/`isolation`) didn't resolve on retry — J chose to drop it rather than keep debugging (revisit trigger recorded in the plan's §5). Lighthouse (mobile): **Perf 97, A11y 100**. 267 tests green; frozen systems (`src/games/**`, `src/platform/**`, routing/registry/filter logic) byte-identical to pre-phase `main`. Step 1: design exploration — 2–3 portal identity options (name, logo, palette, typography, tile art direction) presented for J's selection. Step 2: implement the chosen identity across catalogue, overlay, stage chrome, favicon, README. *Done when: consistent identity applied, Lighthouse scores hold (Perf ≥ 95, A11y 100), all gates green.*
+
+**Pac-Man.** Added ✅ **Done 2026-07-16.** Not a phase: a sixth game added through the `new-game` scaffold and contract-v1 alone — zero shell/platform changes, re-proving the §2.5 modularity property post-freeze. Classic 28×31 maze as a private data module (240 dots + 4 pellets, tunnel, pen; layout invariants test-enforced incl. flood-fill reachability); pure tile-based logic at fixed 60 Hz ticks with core-authentic ghost AI (per-ghost chase targets, scatter/chase waves with forced reversal, frightened mode with 200→1600 chain, timed pen release, eyes return/revival, tunnel slowdown); endless level ramp (speed up, fright time down); beeper SFX. A first Pac-Man attempt was reviewed, found structurally broken (malformed maze, mutable "pure" logic, no ghost AI), and discarded in favour of this rebuild — the review drove the design (tile-based movement, maze-invariant tests, dots preserved across life loss). *Done when: `npm run check` green + manual DoD playthrough — verified on J's machine 2026-07-16.*
 
 **Phase 10 — Full career game (optional).** Expand the slice into a compact career sim: seasons, stats, progression arc, end state. Scope capped in writing at phase start; game-feel/animation polish included here, not deferred. *Done when: complete career loop playable, all gates green.*
 
