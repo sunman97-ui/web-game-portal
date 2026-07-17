@@ -13,14 +13,14 @@ export const FORMATION_ROWS = 5;
 export const TOTAL_ALIENS = FORMATION_COLS * FORMATION_ROWS;
 export const ENEMY_W = 16;
 export const ENEMY_H = 12;
-export const ENEMY_GAP_X = 8;
+export const ENEMY_GAP_X = 3;
 export const ENEMY_GAP_Y = 10;
 export const FORMATION_WIDTH = FORMATION_COLS * ENEMY_W + (FORMATION_COLS - 1) * ENEMY_GAP_X;
 export const FORMATION_HEIGHT = FORMATION_ROWS * ENEMY_H + (FORMATION_ROWS - 1) * ENEMY_GAP_Y;
 export const FORMATION_X_MIN = 8;
 export const FORMATION_X_MAX = WORLD_W - FORMATION_WIDTH - 8;
 export const FORMATION_START_X = (WORLD_W - FORMATION_WIDTH) / 2;
-export const FORMATION_STEP_X = 6;
+export const FORMATION_STEP_X = 4;
 export const FORMATION_DROP_Y = 8;
 
 export const PLAYER_W = 20;

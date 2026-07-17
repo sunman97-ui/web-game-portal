@@ -157,7 +157,15 @@ describe('space-invaders logic', () => {
 
     it('reversal tick: flips dir and drops with zero offsetX change', () => {
       let s = cleanRunning();
-      while (s.formation.offsetX < FORMATION_X_MAX) {
+      // Bounded, and checks the same boundary condition advanceFormationStep uses —
+      // FORMATION_STEP_X need not divide the margin evenly, so offsetX may never land
+      // exactly on FORMATION_X_MAX (it can approach and bounce back below it instead).
+      const maxSteps = Math.ceil((FORMATION_X_MAX - FORMATION_START_X) / FORMATION_STEP_X) + 1;
+      for (
+        let i = 0;
+        i < maxSteps && s.formation.offsetX + s.formation.dir * FORMATION_STEP_X <= FORMATION_X_MAX;
+        i++
+      ) {
         s = tick(s, s.formation.stepIntervalMs, fixedRng);
       }
       const beforeX = s.formation.offsetX;
