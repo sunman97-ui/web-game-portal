@@ -79,6 +79,7 @@ web-game-portal/
 │       ├── minesweeper/
 │       ├── fishing/
 │       ├── pac-man/             # classic maze chase (private maze.ts data module)
+│       ├── space-invaders/      # formation shooter, destructible bunkers, endless waves
 │       └── striker/             # the 3D spike — deeper, all of it private to the folder
 │           ├── manifest.ts · index.ts · physics.ts · scenes.ts · ui.ts · audio.ts
 │           ├── logic/           # pure: career, match, shot, keeper, constants
@@ -93,7 +94,7 @@ web-game-portal/
     ├── storage.test.ts
     ├── lifecycle.test.ts        # mount→destroy leaves no listeners/RAF
     ├── overlay.test.ts · router.test.ts · catalogue-filter.test.ts · sound.test.ts
-    ├── <game>-logic.test.ts     # snake, breakout, minesweeper, fishing, pac-man, template
+    ├── <game>-logic.test.ts     # snake, breakout, minesweeper, fishing, pac-man, space-invaders, template
     └── striker/                 # lifecycle/disposal + logic + render-unit tests
 ```
 
@@ -214,6 +215,8 @@ Static `dist/` output. Recommended: push the repo to GitHub and use **Cloudflare
 **Phase 9 — Aesthetics & branding.** ✅ **Done 2026-07-15** — executed per `docs/phase-9-aesthetics-plan.md`, M0–M6 passed. Identity: **"Play Base"** — violet `#7c5cff` / lime `#c6ff3d` on dark `#0b0c14`, Sora (display) / Inter (body), a minimal geometric star-motif logo, quiet procedural catalogue tiles — applied across the header, hero, catalogue, overlay/stage chrome, favicon, `<title>`/`theme-color`, and README. Fonts self-hosted (100 KB payload, zero font-CDN calls). Bespoke star cursor shipped (CSS-only); a CSS-only animated homepage background was built at M4 but reverted after a stacking-context bug (`z-index`/`isolation`) didn't resolve on retry — J chose to drop it rather than keep debugging (revisit trigger recorded in the plan's §5). Lighthouse (mobile): **Perf 97, A11y 100**. 267 tests green; frozen systems (`src/games/**`, `src/platform/**`, routing/registry/filter logic) byte-identical to pre-phase `main`. Step 1: design exploration — 2–3 portal identity options (name, logo, palette, typography, tile art direction) presented for J's selection. Step 2: implement the chosen identity across catalogue, overlay, stage chrome, favicon, README. *Done when: consistent identity applied, Lighthouse scores hold (Perf ≥ 95, A11y 100), all gates green.*
 
 **Pac-Man.** Added ✅ **Done 2026-07-16.** Not a phase: a sixth game added through the `new-game` scaffold and contract-v1 alone — zero shell/platform changes, re-proving the §2.5 modularity property post-freeze. Classic 28×31 maze as a private data module (240 dots + 4 pellets, tunnel, pen; layout invariants test-enforced incl. flood-fill reachability); pure tile-based logic at fixed 60 Hz ticks with core-authentic ghost AI (per-ghost chase targets, scatter/chase waves with forced reversal, frightened mode with 200→1600 chain, timed pen release, eyes return/revival, tunnel slowdown); endless level ramp (speed up, fright time down); beeper SFX. A first Pac-Man attempt was reviewed, found structurally broken (malformed maze, mutable "pure" logic, no ghost AI), and discarded in favour of this rebuild — the review drove the design (tile-based movement, maze-invariant tests, dots preserved across life loss). *Done when: `npm run check` green + manual DoD playthrough — verified on J's machine 2026-07-16.*
+
+**Space Invaders.** Added ✅ **Done 2026-07-17.** Not a phase: a seventh game added through the `new-game` scaffold and contract-v1 alone — zero shell/platform changes, re-proving the §2.5 modularity property post-freeze. Continuous RAF + delta loop (Breakout's world-coordinate convention, `WORLD_W × WORLD_H` at a portrait-ish 0.8 aspect); pure logic module covers formation stepping (discrete steps with wall-reversal drop, speeding up as aliens die and across waves), destructible bunkers (per-block AABB erosion from both player and enemy fire), single-shot player fire, timed enemy fire and mystery-UFO spawns (both via injectable `Rng`), an instant-loss invasion line independent of remaining lives, endless escalating waves with bunker damage persisted across a wave clear, and idempotent extra-life grants at score thresholds. Continuous motion (bullets, UFO) is chunked into small substeps to keep collisions tunnel-proof through the bunkers' 4px blocks. *Done when: `npm run check` green + manual DoD playthrough — verification pending on J's machine.*
 
 **Phase 10 — Full career game (optional).** Expand the slice into a compact career sim: seasons, stats, progression arc, end state. Scope capped in writing at phase start; game-feel/animation polish included here, not deferred. *Done when: complete career loop playable, all gates green.*
 
